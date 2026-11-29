@@ -12,7 +12,7 @@ from api_app.data_model_manager.enums import DataModelTags
 logger = logging.getLogger(__name__)
 
 # The flags that each mean the address hides who is behind it. Tor and relays are
-# answered with no key; the VPN and proxy flags with a key on a paid plan.
+# answered with no key; the VPN and proxy flags with a key.
 _ANONYMIZER_FLAGS = (
     "is_tor",
     "is_relay",
@@ -43,11 +43,11 @@ class InternetData(ObservableAnalyzer):
 
     One request to https://api.internetdata.io/<ip>. With no API key
     (https://internetdata.io/terms#no-key, https://internetdata.io/privacy) it
-    answers the country, the ASN and prefix, the company using the address, its
-    abuse contact and reverse DNS, and whether it is Tor, a privacy relay or
-    anycast; a key on a paid plan adds the city and coordinates, the VPN, proxy
-    and hosting flags and their providers, carrier and satellite space, bots
-    and the services an address runs.
+    answers the country, the ASN and prefix and reverse DNS, and whether it is
+    Tor, a privacy relay or anycast; an API key adds the company using the
+    address and its abuse contact, the city and coordinates, the VPN, proxy and
+    hosting flags and their providers, carrier and satellite space, bots and
+    the services an address runs.
     """
 
     url: str = "https://api.internetdata.io/"

@@ -15,7 +15,8 @@ from tests.mock_utils import MockUpResponse
 
 # Shapes copied from live responses of https://api.internetdata.io/<ip> (2026-11-25),
 # trimmed of the location's currency and flag fields. With no key the answer has only
-# the core fields: no is_bot, is_carrier, is_satellite, service flags or asn.type.
+# the core fields: no is_bot, is_carrier, is_satellite, service flags, asn.type, company
+# or abuse contact, which these keep so one fixture covers the mapping.
 TOR = {
     "ip": "185.220.101.1",
     "is_bogon": False,
@@ -49,7 +50,7 @@ ANYCAST = dict(
     hostname="dns.google",
     abuse={"email": "network-abuse@google.com"},
 )
-# With a key on a paid plan: the VPN, proxy and hosting flags and their providers, and the
+# With a key: the VPN, proxy and hosting flags and their providers, and the
 # bot, carrier, satellite and service flags.
 VPN = dict(
     TOR,

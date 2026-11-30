@@ -33,7 +33,7 @@ class RemoveInQuestAnalyzersMigrationTestCase(CustomTestCase):
         python_module = HistoricalPythonModule.objects.create(
             module="inquest.InQuest",
             base_path=PythonModuleBasePaths.ObservableAnalyzer.value,
-            update_task=update_task,
+            update_task_id=update_task.pk,
         )
 
         configs = []

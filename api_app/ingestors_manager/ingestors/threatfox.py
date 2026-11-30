@@ -54,7 +54,7 @@ class ThreatFox(AbuseCHMixin, Ingestor):
                             "data": [
                                 {
                                     "id": "41",
-                                    "ioc": "192.0.2.1",
+                                    "ioc": "8.8.8.8",
                                     "threat_type": "botnet_cc",
                                     "threat_type_desc": "Indicator that"
                                     " identifies a botnet"

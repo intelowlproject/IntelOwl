@@ -5,6 +5,7 @@ from django.db import migrations
 
 
 def remove_inquest_from_reputation_playbooks(apps, schema_editor):
+    """Detach InQuest_REPdb from the prebuilt reputation playbooks."""
     PlaybookConfig = apps.get_model("playbooks_manager", "PlaybookConfig")
     AnalyzerConfig = apps.get_model("analyzers_manager", "AnalyzerConfig")
 

@@ -7,7 +7,7 @@ from django_celery_beat.models import CrontabSchedule, PeriodicTask
 
 from api_app.analyzers_manager.models import AnalyzerConfig
 from api_app.choices import PythonModuleBasePaths
-from api_app.models import OrganizationPluginConfiguration, Parameter, PluginConfig
+from api_app.models import OrganizationPluginConfiguration
 from api_app.playbooks_manager.models import PlaybookConfig
 from certego_saas.apps.organization.organization import Organization
 from tests import CustomTestCase
@@ -22,6 +22,8 @@ class RemoveInQuestAnalyzersMigrationTestCase(CustomTestCase):
     def test_removed_analyzers_and_playbook_references(self):
         apps = MigrationLoader(connection).project_state().apps
         HistoricalPythonModule = apps.get_model("api_app", "PythonModule")
+        HistoricalParameter = apps.get_model("api_app", "Parameter")
+        HistoricalPluginConfig = apps.get_model("api_app", "PluginConfig")
         HistoricalAnalyzerConfig = apps.get_model("analyzers_manager", "AnalyzerConfig")
 
         schedule = CrontabSchedule.objects.create(minute="0", hour="0")
@@ -70,7 +72,7 @@ class RemoveInQuestAnalyzersMigrationTestCase(CustomTestCase):
             health_check_tasks.append(health_check_task)
             rate_limit_tasks.append(rate_limit_task)
 
-        parameter = Parameter.objects.create(
+        parameter = HistoricalParameter.objects.create(
             python_module_id=python_module.pk,
             name="api_key_name",
             type="str",
@@ -78,12 +80,12 @@ class RemoveInQuestAnalyzersMigrationTestCase(CustomTestCase):
             is_secret=True,
             required=False,
         )
-        plugin_config = PluginConfig.objects.create(
-            parameter=parameter,
+        plugin_config = HistoricalPluginConfig.objects.create(
+            parameter_id=parameter.pk,
             value="test",
-            owner=self.user,
+            owner_id=self.user.pk,
             for_organization=False,
-            analyzer_config=configs[0],
+            analyzer_config_id=configs[0].pk,
         )
 
         playbooks = PlaybookConfig.objects.filter(
@@ -127,8 +129,8 @@ class RemoveInQuestAnalyzersMigrationTestCase(CustomTestCase):
                 ]
             ).exists()
         )
-        self.assertFalse(Parameter.objects.filter(pk=parameter.pk).exists())
-        self.assertFalse(PluginConfig.objects.filter(pk=plugin_config.pk).exists())
+        self.assertFalse(HistoricalParameter.objects.filter(pk=parameter.pk).exists())
+        self.assertFalse(HistoricalPluginConfig.objects.filter(pk=plugin_config.pk).exists())
 
         analyzer_migration.remove_inquest_analyzers(apps, None)
         playbook_migration.remove_inquest_from_reputation_playbooks(apps, None)

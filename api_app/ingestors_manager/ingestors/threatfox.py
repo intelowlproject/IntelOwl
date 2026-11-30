@@ -54,13 +54,13 @@ class ThreatFox(AbuseCHMixin, Ingestor):
                             "data": [
                                 {
                                     "id": "41",
-                                    "ioc": "gaga.com",
+                                    "ioc": "192.0.2.1",
                                     "threat_type": "botnet_cc",
                                     "threat_type_desc": "Indicator that"
                                     " identifies a botnet"
                                     " command&control server (C&C)",
-                                    "ioc_type": "domain",
-                                    "ioc_type_desc": "Domain that is used for botnet Command&control (C&C)",
+                                    "ioc_type": "ip",
+                                    "ioc_type_desc": "IP address used for botnet Command&control (C&C)",
                                     "malware": "win.dridex",
                                     "malware_printable": "Dridex",
                                     "malware_alias": None,

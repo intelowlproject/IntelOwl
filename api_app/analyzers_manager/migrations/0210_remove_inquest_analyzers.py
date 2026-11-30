@@ -9,6 +9,7 @@ INQUEST_BASE_PATH = "api_app.analyzers_manager.observable_analyzers"
 
 
 def remove_inquest_analyzers(apps, schema_editor):
+    """Remove retired InQuest analyzer records and their scheduled tasks."""
     PythonModule = apps.get_model("api_app", "PythonModule")
     AnalyzerConfig = apps.get_model("analyzers_manager", "AnalyzerConfig")
     OrganizationPluginConfiguration = apps.get_model("api_app", "OrganizationPluginConfiguration")

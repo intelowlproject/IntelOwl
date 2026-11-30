@@ -7,7 +7,7 @@ from django_celery_beat.models import CrontabSchedule, PeriodicTask
 
 from api_app.analyzers_manager.models import AnalyzerConfig
 from api_app.choices import PythonModuleBasePaths
-from api_app.models import OrganizationPluginConfiguration, Parameter, PluginConfig, PythonModule
+from api_app.models import OrganizationPluginConfiguration, Parameter, PluginConfig
 from api_app.playbooks_manager.models import PlaybookConfig
 from certego_saas.apps.organization.organization import Organization
 from tests import CustomTestCase
@@ -30,7 +30,7 @@ class RemoveInQuestAnalyzersMigrationTestCase(CustomTestCase):
             task="intel_owl.tasks.update",
             crontab=schedule,
         )
-        python_module = PythonModule.objects.create(
+        python_module = HistoricalPythonModule.objects.create(
             module="inquest.InQuest",
             base_path=PythonModuleBasePaths.ObservableAnalyzer.value,
             update_task=update_task,
@@ -54,7 +54,7 @@ class RemoveInQuestAnalyzersMigrationTestCase(CustomTestCase):
             )
             config = AnalyzerConfig.objects.create(
                 name=config_name,
-                python_module=python_module,
+                python_module_id=python_module.pk,
                 description="test",
                 type="observable",
                 observable_supported=["ip", "domain"],
@@ -71,7 +71,7 @@ class RemoveInQuestAnalyzersMigrationTestCase(CustomTestCase):
             rate_limit_tasks.append(rate_limit_task)
 
         parameter = Parameter.objects.create(
-            python_module=python_module,
+            python_module_id=python_module.pk,
             name="api_key_name",
             type="str",
             description="test",
@@ -92,7 +92,7 @@ class RemoveInQuestAnalyzersMigrationTestCase(CustomTestCase):
                 "Popular_URL_Reputation_Services",
             ]
         )
-        repdb_config = next(config for config in configs if config.name == "InQuest_REPdb")
+        repdb_config = AnalyzerConfig.objects.get(name="InQuest_REPdb")
         for playbook in playbooks:
             playbook.analyzers.add(repdb_config)
 

@@ -75,6 +75,7 @@ class DomainDataModelViewSetTestCase(ViewSetTestCaseMixin, CustomViewSetTestCase
         self.assertEqual(response.status_code, 403, response.json())
 
     def test_get_without_owner(self):
+        """Retrieving a data model that has no owner must return 403."""
         # a data model not linked to any report or job has owner None
         data_model = self.model_class.objects.create()
         self.assertIsNone(data_model.owner)

@@ -74,6 +74,13 @@ class DomainDataModelViewSetTestCase(ViewSetTestCaseMixin, CustomViewSetTestCase
         response = self.client.get(f"{self.URL}/{plugin}")
         self.assertEqual(response.status_code, 403, response.json())
 
+    def test_get_without_owner(self):
+        # a data model not linked to any report or job has owner None
+        data_model = self.model_class.objects.create()
+        self.assertIsNone(data_model.owner)
+        response = self.client.get(f"{self.URL}/{data_model.pk}")
+        self.assertEqual(response.status_code, 403, response.json())
+
 
 class IPDataModelViewSetTestCase(ViewSetTestCaseMixin, CustomViewSetTestCase):
     URL = "/api/data_model/ip"

@@ -91,14 +91,14 @@ def remove_old_jobs():
     for old_job in old_jobs.iterator():
         analyzable = old_job.analyzable
         # if the job that we are going to delete is the last one, and it has a file
-        if analyzable.jobs.count() == 1 and analyzable.file:
+        if analyzable.jobs.count() == 1 and analyzable.file and not analyzable.user_events.exists():
             analyzable.file.delete()
         try:
             old_job.delete()
         except Job.DoesNotExist as e:
             logger.warning(f"job {old_job.id} does not exist. Err: {e}", stack_info=True)
         # clean up orphaned analyzable if no jobs reference it anymore
-        if not analyzable.jobs.exists():
+        if not analyzable.jobs.exists() and not analyzable.user_events.exists():
             analyzable.delete()
 
     logger.info("finished remove_old_jobs")

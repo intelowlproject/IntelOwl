@@ -705,6 +705,10 @@ class JobViewSet(ReadAndDeleteOnlyViewSet, SerializerActionMixin):
         Args:
             request: The HTTP request object containing user information and query parameters.
 
+        Raises:
+            PermissionDenied: If the 'org' query parameter is 'true' and the
+                authenticated user does not belong to any organization.
+
         Returns:
             list or None: A list of users who are members of the user's organization
             if the 'org' query parameter is 'true', otherwise None.
@@ -713,6 +717,8 @@ class JobViewSet(ReadAndDeleteOnlyViewSet, SerializerActionMixin):
         org_param = request.GET.get("org", "").lower() == "true"
         users_of_organization = None
         if org_param:
+            if not user.has_membership():
+                raise PermissionDenied("User does not belong to any organization.")
             organization = user.membership.organization
             users_of_organization = [membership.user for membership in organization.members.all()]
         return users_of_organization
@@ -734,7 +740,7 @@ class JobViewSet(ReadAndDeleteOnlyViewSet, SerializerActionMixin):
         """
         delta, basis = self.__parse_range(self.request)
         filter_kwargs = {"received_request_time__gte": delta}
-        if users:
+        if users is not None:
             filter_kwargs["user__in"] = users
         qs = (
             Job.objects.filter(**filter_kwargs)
@@ -772,7 +778,7 @@ class JobViewSet(ReadAndDeleteOnlyViewSet, SerializerActionMixin):
         delta, basis = self.__parse_range(self.request)
         logger.debug(f"{delta=}, {basis=}, {users=}")
         filter_kwargs = {"received_request_time__gte": delta}
-        if users:
+        if users is not None:
             filter_kwargs["user__in"] = users
 
         most_frequent_values = (

@@ -463,6 +463,66 @@ class JobViewSetTests(CustomViewSetTestCase):
             },
         )
 
+    def test_agg_org_403(self):
+        for uri in (
+            self.agg_status_uri,
+            self.agg_type_uri,
+            self.agg_observable_classification_uri,
+            self.agg_file_mimetype_uri,
+            self.agg_top_playbook,
+            self.agg_top_user,
+            self.agg_top_tlp,
+        ):
+            with self.subTest(uri=uri):
+                resp = self.client.get(f"{uri}?org=true")
+                self.assertEqual(resp.status_code, 403)
+                self.assertEqual(
+                    resp.json(),
+                    {"detail": "User does not belong to any organization."},
+                )
+
+    def test_agg_org_200_excludes_non_members(self):
+        org = Organization.objects.create(name="test_agg_org_empty")
+        Membership.objects.create(user=self.user, organization=org, is_owner=True)
+
+        resp = self.client.get(f"{self.agg_status_uri}?org=true")
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(resp.json(), [])
+
+        resp = self.client.get(f"{self.agg_top_tlp}?org=true")
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(resp.json(), {"values": [], "aggregation": {}})
+
+    def test_agg_org_200_includes_org_members(self):
+        org = Organization.objects.create(name="test_agg_org_members")
+        Membership.objects.create(user=self.user, organization=org, is_owner=True)
+        Membership.objects.create(user=self.superuser, organization=org, is_owner=False)
+
+        resp = self.client.get(f"{self.agg_status_uri}?org=true")
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(
+            resp.json(),
+            [
+                {
+                    "date": "2024-11-28T00:00:00Z",
+                    "pending": 5,
+                    "reported_without_fails": 0,
+                    "reported_with_fails": 0,
+                    "failed": 0,
+                }
+            ],
+        )
+
+        resp = self.client.get(f"{self.agg_top_tlp}?org=true")
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(
+            resp.json(),
+            {
+                "values": ["AMBER", "CLEAR", "GREEN"],
+                "aggregation": [{"date": "2024-11-28T00:00:00Z", "CLEAR": 1, "GREEN": 3, "AMBER": 1}],
+            },
+        )
+
 
 class TagViewsetTests(CustomViewSetTestCase):
     tags_list_uri = reverse("tags-list")

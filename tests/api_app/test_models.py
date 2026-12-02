@@ -426,8 +426,6 @@ class ReadConfiguredParamsTestCase(CustomTestCase):
             visualizer_config=self.vc,
         )
         try:
-            from unittest.mock import patch
-
             with patch("api_app.models.settings") as mock_settings:
                 mock_settings.STAGE_CI = True
                 result = self.vc.read_configured_params(self.user)
@@ -446,8 +444,6 @@ class ReadConfiguredParamsTestCase(CustomTestCase):
             required=True,
         )
         try:
-            from unittest.mock import patch
-
             with patch("api_app.models.settings") as mock_settings:
                 mock_settings.STAGE_CI = True
                 with self.assertRaises(TypeError) as ctx:
@@ -717,8 +713,6 @@ class JobTestCase(CustomTestCase):
         under high concurrency. We use mocking because the path field has a
         UNIQUE constraint in the database, preventing real duplicates.
         """
-        from unittest.mock import patch
-
         an = Analyzable.objects.create(
             name="test.com",
             classification=Classification.DOMAIN,
@@ -769,7 +763,9 @@ class JobTestCase(CustomTestCase):
         root_job.delete()
         an.delete()
 
-    def _kill(self, job):
+    @staticmethod
+    def _kill(job):
+        """Kill `job` with the celery revoke and the websocket push mocked."""
         with (
             patch("intel_owl.celery.app.control.revoke") as mocked_revoke,
             patch("api_app.websocket.JobConsumer.serialize_and_send_job") as mocked_send_job,
@@ -779,6 +775,7 @@ class JobTestCase(CustomTestCase):
         return mocked_revoke
 
     def test_kill_if_ongoing_marks_reports_killed(self):
+        """Killed reports use ReportStatus.KILLED and the job gets its finish time."""
         an = Analyzable.objects.create(name="test.com", classification=Classification.DOMAIN)
         job = Job.objects.create(
             user=self.user,
@@ -837,6 +834,7 @@ class JobTestCase(CustomTestCase):
         an.delete()
 
     def test_kill_if_ongoing_concludes_investigation(self):
+        """Killing the last running job concludes its investigation."""
         an = Analyzable.objects.create(name="test.com", classification=Classification.DOMAIN)
         done = Job.objects.create(
             user=self.user,
@@ -862,6 +860,7 @@ class JobTestCase(CustomTestCase):
         an.delete()
 
     def test_kill_if_ongoing_keeps_investigation_running(self):
+        """The investigation stays running while another of its jobs runs."""
         an = Analyzable.objects.create(name="test.com", classification=Classification.DOMAIN)
         other = Job.objects.create(user=self.user, analyzable=an, status=Job.STATUSES.RUNNING)
         job = Job.objects.create(user=self.user, analyzable=an, status=Job.STATUSES.RUNNING)

@@ -162,6 +162,7 @@ class PluginActionViewsetTestCase(metaclass=ABCMeta):
         self._retry_204(_report)
 
     def test_retry_after_job_kill_204(self):
+        """A plugin killed together with its job can be retried."""
         _report = self.init_report(status=AbstractReport.STATUSES.RUNNING, user=self.superuser)
         Job.objects.filter(pk=_report.job_id).update(status=Job.STATUSES.RUNNING)
         self.client.force_authenticate(self.superuser)
@@ -173,6 +174,7 @@ class PluginActionViewsetTestCase(metaclass=ABCMeta):
         self._retry_204(_report)
 
     def _retry_204(self, _report):
+        """Configure the required parameters of the report's plugin and retry it."""
         from api_app.models import PluginConfig
 
         pcs = []

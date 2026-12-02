@@ -2,19 +2,22 @@
 # See the file 'LICENSE' for copying permission.
 import datetime
 from json import loads
+from unittest.mock import patch
 
 from celery._state import get_current_app
 from celery.canvas import Signature
 from django.core.exceptions import ValidationError
 from django.db import IntegrityError, transaction
+from django.utils.timezone import now
 from django_celery_beat.models import PeriodicTask
 from kombu import uuid
 
 from api_app.analyzables_manager.models import Analyzable
 from api_app.analyzers_manager.models import AnalyzerConfig, AnalyzerReport
 from api_app.choices import Classification, PythonModuleBasePaths
-from api_app.connectors_manager.models import ConnectorConfig
+from api_app.connectors_manager.models import ConnectorConfig, ConnectorReport
 from api_app.data_model_manager.models import DomainDataModel
+from api_app.investigations_manager.models import Investigation
 from api_app.models import (
     AbstractConfig,
     Job,
@@ -764,4 +767,115 @@ class JobTestCase(CustomTestCase):
         # Cleanup
         child_job.delete()
         root_job.delete()
+        an.delete()
+
+    def _kill(self, job):
+        with (
+            patch("intel_owl.celery.app.control.revoke") as mocked_revoke,
+            patch("api_app.websocket.JobConsumer.serialize_and_send_job") as mocked_send_job,
+        ):
+            job.kill_if_ongoing()
+        mocked_send_job.assert_called_once_with(job)
+        return mocked_revoke
+
+    def test_kill_if_ongoing_marks_reports_killed(self):
+        an = Analyzable.objects.create(name="test.com", classification=Classification.DOMAIN)
+        job = Job.objects.create(
+            user=self.user,
+            analyzable=an,
+            status=Job.STATUSES.RUNNING,
+            received_request_time=now() - datetime.timedelta(minutes=1),
+        )
+        ac, ac2, ac3 = AnalyzerConfig.objects.all()[:3]
+        running = AnalyzerReport.objects.create(
+            config=ac,
+            job=job,
+            status=AnalyzerReport.STATUSES.RUNNING,
+            task_id=uuid(),
+            parameters={},
+        )
+        pending = AnalyzerReport.objects.create(
+            config=ac2,
+            job=job,
+            status=AnalyzerReport.STATUSES.PENDING,
+            task_id=uuid(),
+            parameters={},
+        )
+        succeeded = AnalyzerReport.objects.create(
+            config=ac3,
+            job=job,
+            status=AnalyzerReport.STATUSES.SUCCESS,
+            task_id=uuid(),
+            parameters={},
+        )
+        connector = ConnectorReport.objects.create(
+            config=ConnectorConfig.objects.first(),
+            job=job,
+            status=ConnectorReport.STATUSES.PENDING,
+            task_id=uuid(),
+            parameters={},
+        )
+
+        mocked_revoke = self._kill(job)
+
+        revoked = [str(task_id) for call in mocked_revoke.call_args_list for task_id in call.args[0]]
+        self.assertCountEqual(revoked, [str(running.task_id), str(pending.task_id), str(connector.task_id)])
+        for report in (running, pending, connector):
+            report.refresh_from_db()
+            self.assertEqual(report.status, AnalyzerReport.STATUSES.KILLED.value)
+            self.assertIsNotNone(report.end_time)
+        succeeded.refresh_from_db()
+        self.assertEqual(succeeded.status, AnalyzerReport.STATUSES.SUCCESS.value)
+        # killed reports count as completed
+        self.assertEqual(job.analyzerreports.filter_completed().count(), 3)
+
+        job.refresh_from_db()
+        self.assertEqual(job.status, Job.STATUSES.KILLED)
+        self.assertIsNotNone(job.finished_analysis_time)
+        self.assertIsNotNone(job.process_time)
+        job.delete()
+        an.delete()
+
+    def test_kill_if_ongoing_concludes_investigation(self):
+        an = Analyzable.objects.create(name="test.com", classification=Classification.DOMAIN)
+        done = Job.objects.create(
+            user=self.user,
+            analyzable=an,
+            status=Job.STATUSES.REPORTED_WITHOUT_FAILS,
+            finished_analysis_time=now() - datetime.timedelta(hours=1),
+        )
+        job = Job.objects.create(user=self.user, analyzable=an, status=Job.STATUSES.RUNNING)
+        investigation = Investigation.objects.create(
+            owner=self.user, name="test", status=Investigation.STATUSES.RUNNING
+        )
+        investigation.jobs.add(done, job)
+
+        self._kill(job)
+
+        job.refresh_from_db()
+        investigation.refresh_from_db()
+        self.assertEqual(investigation.status, Investigation.STATUSES.CONCLUDED.value)
+        self.assertEqual(investigation.end_time, job.finished_analysis_time)
+        job.delete()
+        done.delete()
+        Investigation.objects.filter(pk=investigation.pk).delete()
+        an.delete()
+
+    def test_kill_if_ongoing_keeps_investigation_running(self):
+        an = Analyzable.objects.create(name="test.com", classification=Classification.DOMAIN)
+        other = Job.objects.create(user=self.user, analyzable=an, status=Job.STATUSES.RUNNING)
+        job = Job.objects.create(user=self.user, analyzable=an, status=Job.STATUSES.RUNNING)
+        investigation = Investigation.objects.create(
+            owner=self.user, name="test", status=Investigation.STATUSES.RUNNING
+        )
+        investigation.jobs.add(other, job)
+
+        self._kill(job)
+
+        investigation.refresh_from_db()
+        self.assertEqual(investigation.status, Investigation.STATUSES.RUNNING.value)
+        self.assertIsNone(investigation.end_time)
+        job.delete()
+        other.delete()
+        Investigation.objects.filter(pk=investigation.pk).delete()
         an.delete()

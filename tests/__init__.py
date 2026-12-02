@@ -156,11 +156,25 @@ class PluginActionViewsetTestCase(metaclass=ABCMeta):
         self.assertEqual(response.status_code, 404)
 
     def test_retry_204(self):
-        from api_app.models import PluginConfig
-
         # create new report with status "FAILED"
         _report = self.init_report(status=AbstractReport.STATUSES.FAILED, user=self.superuser)
         self.client.force_authenticate(self.superuser)
+        self._retry_204(_report)
+
+    def test_retry_after_job_kill_204(self):
+        _report = self.init_report(status=AbstractReport.STATUSES.RUNNING, user=self.superuser)
+        Job.objects.filter(pk=_report.job_id).update(status=Job.STATUSES.RUNNING)
+        self.client.force_authenticate(self.superuser)
+        response = self.client.patch(f"/api/jobs/{_report.job_id}/kill")
+        _report.refresh_from_db()
+
+        self.assertEqual(response.status_code, 204)
+        self.assertEqual(_report.status, AbstractReport.STATUSES.KILLED)
+        self._retry_204(_report)
+
+    def _retry_204(self, _report):
+        from api_app.models import PluginConfig
+
         pcs = []
         for param in _report.config.parameters.filter(required=True):
             if "url" in param.name:

@@ -824,11 +824,13 @@ class FileJobSerializer(_AbstractJobCreateSerializer):
                     else MimeTypes.WORD1.value
                 )
             elif re.search(EXCEL_OFFICE_FILES, file_name, re.IGNORECASE):
-                file_mimetype = (
-                    MimeTypes.DOC.value
-                    if file_name.lower().endswith((".xlsx", ".xlsm", ".xltx"))
-                    else MimeTypes.EXCEL1.value
-                )
+                lowered_file_name = file_name.lower()
+                if lowered_file_name.endswith(".xlsm"):
+                    file_mimetype = MimeTypes.EXCEL_MACRO2.value
+                elif lowered_file_name.endswith((".xlsx", ".xltx")):
+                    file_mimetype = MimeTypes.DOC.value
+                else:
+                    file_mimetype = MimeTypes.EXCEL1.value
             elif re.search(APK_FILES, file_name, re.IGNORECASE):
                 file_mimetype = MimeTypes.APK.value
 

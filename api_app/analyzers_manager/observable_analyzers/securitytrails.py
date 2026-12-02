@@ -12,7 +12,7 @@ class SecurityTrails(classes.ObservableAnalyzer):
     url: str = "https://api.securitytrails.com/v1/"
     securitytrails_analysis: str
     securitytrails_current_type: str
-    securitytrails_history_analysis: str
+    securitytrails_history_type: str
     _api_key_name: str
 
     @classmethod
@@ -36,9 +36,9 @@ class SecurityTrails(classes.ObservableAnalyzer):
                     raise AnalyzerRunException("Not supported endpoint for current analysis.")
 
             elif self.securitytrails_analysis == "history":
-                if self.securitytrails_history_analysis == "whois":
+                if self.securitytrails_history_type == "whois":
                     uri = f"history/{self.observable_name}/whois"
-                elif self.securitytrails_history_analysis == "dns":
+                elif self.securitytrails_history_type == "dns":
                     uri = f"history/{self.observable_name}/dns/a"
                 else:
                     raise AnalyzerRunException("Not supported endpoint for current analysis.")

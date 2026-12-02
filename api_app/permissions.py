@@ -56,10 +56,13 @@ class IsObjectSameOrgPermission(BasePermission):
         Returns:
             bool: True if the requesting user and the object owner are in the same organization, False otherwise.
         """
+        obj_owner = getattr(obj, "owner", None)
+        if not obj_owner:
+            return False
         return (
-            obj.owner.has_membership()
+            obj_owner.has_membership()
             and request.user.has_membership()
-            and obj.owner.membership.organization_id == request.user.membership.organization_id
+            and obj_owner.membership.organization_id == request.user.membership.organization_id
         )
 
 

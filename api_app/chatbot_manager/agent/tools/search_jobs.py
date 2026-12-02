@@ -18,10 +18,11 @@ def make_search_jobs_tool(user):
     # envelope.
     @tool("search_jobs")
     def search_jobs(query: Optional[str] = None, status: Optional[str] = None, limit: int = 10) -> str:
-        """Search IntelOwl jobs by observable name, MD5, or status.
+        """Search IntelOwl jobs by observable name, tag, MD5, or status.
 
         Args:
-            query: Observable name or MD5 hash to search for (partial match supported).
+            query: Observable name, tag label, or MD5 hash to search for
+                   (partial match supported for names and tags).
             status: Filter by job status (see api_app.choices.Status for valid values).
                     An unknown value is ignored and reported in `errors`.
             limit: Maximum number of results to return (default 10, max 50).
@@ -36,14 +37,16 @@ def make_search_jobs_tool(user):
         limit = clamp_limit(limit, errors)
         qs = (
             Job.objects.select_related("analyzable")
-            .prefetch_related("analyzers_to_execute")
+            .prefetch_related("analyzers_to_execute", "tags")
             .visible_for_user(user)
         )
 
         if query:
             qs = qs.filter(
-                models.Q(analyzable__name__icontains=query) | models.Q(analyzable__md5__iexact=query)
-            )
+                models.Q(analyzable__name__icontains=query)
+                | models.Q(analyzable__md5__iexact=query)
+                | models.Q(tags__label__icontains=query)
+            ).distinct()
         if status:
             # The status string comes from the LLM; validate it against the enum so an
             # invalid value surfaces a message instead of silently returning 0 results

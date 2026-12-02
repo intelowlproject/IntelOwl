@@ -31,6 +31,7 @@ class JobToolSerializer(serializers.ModelSerializer):
     observable_name = serializers.CharField(source="analyzable.name", read_only=True)
     observable_classification = serializers.CharField(source="analyzable.classification", read_only=True)
     md5 = serializers.CharField(source="analyzable.md5", read_only=True)
+    tags = serializers.SlugRelatedField(slug_field="label", many=True, read_only=True)
     analyzers_to_execute = serializers.SlugRelatedField(slug_field="name", many=True, read_only=True)
 
     class Meta:
@@ -40,6 +41,7 @@ class JobToolSerializer(serializers.ModelSerializer):
             "observable_name",
             "observable_classification",
             "md5",
+            "tags",
             "status",
             "tlp",
             "received_request_time",
@@ -49,9 +51,8 @@ class JobToolSerializer(serializers.ModelSerializer):
 
 
 class JobDetailToolSerializer(JobToolSerializer):
-    """Full Job view for get_job_details: adds tags, analyzer reports and errors/warnings."""
+    """Full Job view for get_job_details: adds analyzer reports and errors/warnings."""
 
-    tags = serializers.SlugRelatedField(slug_field="label", many=True, read_only=True)
     # output key stays `analyzer_reports` (like the public JobSerializer); the actual
     # reverse relation is `analyzerreports`.
     analyzer_reports = AnalyzerReportToolSerializer(many=True, read_only=True, source="analyzerreports")
@@ -59,7 +60,6 @@ class JobDetailToolSerializer(JobToolSerializer):
     class Meta(JobToolSerializer.Meta):
         fields = JobToolSerializer.Meta.fields + [
             "process_time",
-            "tags",
             "errors",
             "warnings",
             "analyzer_reports",

@@ -70,7 +70,7 @@ class UserAnalyzableEventSerializer(UserEventSerializer):
     def save(self, **kwargs):
         with transaction.atomic():
             analyzable = self.validated_data["analyzable"]
-            an, _ = Analyzable.objects.get_or_create(
+            an, _ = Analyzable.objects.select_for_update().get_or_create(
                 name=analyzable["name"], classification=analyzable["classification"]
             )
             data_model = self.validated_data.pop("data_model_content").save()

@@ -41,7 +41,7 @@ def add_spur_us_analyzer(apps, schema_editor):
 
 class Migration(migrations.Migration):
     dependencies = [
-        ("analyzers_manager", "0151_analyzer_config_ipquery"),
+        ("analyzers_manager", "0210_remove_virushee_analyzers"),
     ]
 
     operations = [

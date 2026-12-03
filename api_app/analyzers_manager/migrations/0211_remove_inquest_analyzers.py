@@ -55,7 +55,7 @@ def remove_inquest_analyzers(apps, schema_editor):
 class Migration(migrations.Migration):
     dependencies = [
         ("api_app", "0073_alter_updatecheckstatus_last_checked_at_and_more"),
-        ("analyzers_manager", "0209_remove_spyse_crxcavator_analyzers"),
+        ("analyzers_manager", "0210_remove_virushee_analyzers"),
         ("contenttypes", "0002_remove_content_type_name"),
         ("django_celery_beat", "0001_initial"),
         ("playbooks_manager", "0071_remove_inquest_from_reputation_playbooks"),

@@ -1,4 +1,4 @@
-﻿# Generated for IntelOwl SPUR analyzer integration
+# Generated for IntelOwl SPUR analyzer integration
 
 from django.db import migrations
 

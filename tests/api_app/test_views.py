@@ -7,7 +7,9 @@ from zoneinfo import ZoneInfo
 
 from django.contrib.auth import get_user_model
 from django.core.files import File
+from django.db import connection
 from django.test import override_settings
+from django.test.utils import CaptureQueriesContext
 from django.utils.timezone import now
 from elasticsearch_dsl.query import Bool, Exists, Range, Term
 from rest_framework.reverse import reverse
@@ -15,10 +17,20 @@ from rest_framework.test import APIClient
 
 from api_app.analyzables_manager.models import Analyzable
 from api_app.analyzers_manager.models import AnalyzerConfig
-from api_app.choices import Classification, ReportStatus
+from api_app.choices import Classification, ParamTypes, ReportStatus
+from api_app.connectors_manager.models import ConnectorConfig
 from api_app.investigations_manager.models import Investigation
-from api_app.models import Comment, Job, Parameter, PluginConfig, Tag
+from api_app.models import (
+    Comment,
+    Job,
+    Parameter,
+    PluginConfig,
+    PythonModule,
+    Tag,
+)
+from api_app.pivots_manager.models import PivotConfig
 from api_app.playbooks_manager.models import PlaybookConfig
+from api_app.visualizers_manager.models import VisualizerConfig
 from certego_saas.apps.organization.membership import Membership
 from certego_saas.apps.organization.organization import Organization
 
@@ -462,6 +474,222 @@ class JobViewSetTests(CustomViewSetTestCase):
                 "aggregation": [{"date": "2024-11-28T00:00:00Z", "CLEAR": 1, "GREEN": 3, "AMBER": 1}],
             },
         )
+
+    def test_list_constant_queries_with_scaling(self):
+        org = Organization.objects.create(name="n1_scale_org")
+        Membership.objects.create(user=self.superuser, organization=org, is_owner=True)
+
+        playbook_with_pivots = PlaybookConfig.objects.filter(pivots__isnull=False).first()
+        analyzers = list(AnalyzerConfig.objects.all()[:2])
+        connectors = list(ConnectorConfig.objects.all()[:1])
+        visualizers = list(VisualizerConfig.objects.all()[:1])
+        tag = Tag.objects.create(label="n1_scale_tag", color="#ffffff")
+
+        owners = [self.superuser]
+        for idx in range(5):
+            owner = User.objects.create(
+                username=f"n1_owner_{idx}",
+                email=f"n1_owner_{idx}@intelowl.org",
+            )
+            if idx % 2 == 0:
+                Membership.objects.create(user=owner, organization=org, is_owner=False)
+            owners.append(owner)
+
+        created_jobs = []
+        for idx in range(10):
+            job = Job.objects.create(
+                user=owners[idx % len(owners)],
+                analyzable=self.analyzable,
+                playbook_to_execute=playbook_with_pivots if idx % 2 == 0 else None,
+                tlp=Job.TLP.CLEAR.value,
+            )
+            job.tags.add(tag)
+            job.analyzers_to_execute.add(*analyzers)
+            job.connectors_to_execute.add(*connectors)
+            job.visualizers_to_execute.add(*visualizers)
+            created_jobs.append(job)
+
+        # Warm ContentType cache before comparing page sizes.
+        warmup_resp = self.client.get(self.jobs_list_uri, {"page_size": 1})
+        self.assertEqual(warmup_resp.status_code, 200)
+
+        with CaptureQueriesContext(connection) as small_ctx:
+            small_resp = self.client.get(self.jobs_list_uri, {"page_size": 2})
+        self.assertEqual(small_resp.status_code, 200)
+        self.assertEqual(len(small_resp.json()["results"]), 2)
+
+        with CaptureQueriesContext(connection) as large_ctx:
+            large_resp = self.client.get(self.jobs_list_uri, {"page_size": 10})
+        self.assertEqual(large_resp.status_code, 200)
+        self.assertEqual(len(large_resp.json()["results"]), 10)
+
+        def _app_queries(ctx):
+            return [
+                q
+                for q in ctx.captured_queries
+                if "silk_" not in q["sql"]
+                and not q["sql"].startswith(("EXPLAIN ", "SAVEPOINT ", "RELEASE SAVEPOINT "))
+            ]
+
+        small_queries = _app_queries(small_ctx)
+        large_queries = _app_queries(large_ctx)
+        self.assertEqual(len(small_queries), len(large_queries))
+        self.assertLessEqual(len(large_queries), 16)
+
+        for job in created_jobs:
+            job.delete()
+
+    def test_list_batched_pivots_match_job_pivots_to_execute(self):
+        org1 = Organization.objects.create(name="pivot_eq_org1")
+        org1_admin = User.objects.create(username="pivot_org1_admin", email="pivot_org1_admin@intelowl.org")
+        org1_member = User.objects.create(
+            username="pivot_org1_member", email="pivot_org1_member@intelowl.org"
+        )
+        personal_user = User.objects.create(username="pivot_personal", email="pivot_personal@intelowl.org")
+        Membership.objects.create(user=org1_admin, organization=org1, is_owner=True)
+        Membership.objects.create(user=org1_member, organization=org1, is_owner=False)
+
+        pivot_module = PythonModule.objects.filter(base_path="api_app.pivots_manager.pivots").first()
+        req_param = Parameter.objects.create(
+            name="test_req_pivot_param",
+            type=ParamTypes.STR.value,
+            is_secret=False,
+            required=True,
+            python_module=pivot_module,
+        )
+
+        analyzer = AnalyzerConfig.objects.first()
+        connector = ConnectorConfig.objects.first()
+
+        pivot_runnable = PivotConfig.objects.create(
+            name="test_pivot_runnable",
+            description="runnable pivot",
+            python_module=pivot_module,
+        )
+        pivot_runnable.related_analyzer_configs.add(analyzer)
+
+        pivot_disabled = PivotConfig.objects.create(
+            name="test_pivot_disabled",
+            description="disabled pivot",
+            python_module=pivot_module,
+            disabled=True,
+        )
+        pivot_disabled.related_analyzer_configs.add(analyzer)
+
+        pivot_unhealthy = PivotConfig.objects.create(
+            name="test_pivot_unhealthy",
+            description="unhealthy pivot",
+            python_module=pivot_module,
+            health_check_status=False,
+        )
+        pivot_unhealthy.related_analyzer_configs.add(analyzer)
+
+        pivot_org_disabled = PivotConfig.objects.create(
+            name="test_pivot_org_disabled",
+            description="org disabled pivot",
+            python_module=pivot_module,
+        )
+        pivot_org_disabled.related_analyzer_configs.add(analyzer)
+        org_cfg = pivot_org_disabled.get_or_create_org_configuration(org1)
+        org_cfg.disabled = True
+        org_cfg.save()
+
+        # Configure required param for personal_user (private) and org1_admin (shared with org1)
+        PluginConfig.objects.create(
+            parameter=req_param,
+            pivot_config=pivot_runnable,
+            value="personal-val",
+            owner=personal_user,
+            for_organization=False,
+        )
+        PluginConfig.objects.create(
+            parameter=req_param,
+            pivot_config=pivot_runnable,
+            value="org-val",
+            owner=org1_admin,
+            for_organization=True,
+        )
+        PluginConfig.objects.create(
+            parameter=req_param,
+            pivot_config=pivot_org_disabled,
+            value="org-val-2",
+            owner=org1_admin,
+            for_organization=True,
+        )
+
+        playbook = PlaybookConfig.objects.create(
+            type=[Classification.IP.value],
+            name="test_pivot_eq_playbook",
+            description="playbook with mixed pivots",
+        )
+        playbook.pivots.add(pivot_runnable, pivot_disabled, pivot_unhealthy, pivot_org_disabled)
+
+        test_jobs = [
+            Job.objects.create(
+                user=org1_member,
+                analyzable=self.analyzable,
+                playbook_to_execute=playbook,
+                tlp=Job.TLP.CLEAR.value,
+            ),
+            Job.objects.create(
+                user=personal_user,
+                analyzable=self.analyzable,
+                playbook_to_execute=playbook,
+                tlp=Job.TLP.CLEAR.value,
+            ),
+            Job.objects.create(
+                user=None,
+                analyzable=self.analyzable,
+                playbook_to_execute=playbook,
+                tlp=Job.TLP.CLEAR.value,
+            ),
+        ]
+
+        # Custom job: analyzers only
+        custom_az = Job.objects.create(
+            user=org1_member,
+            analyzable=self.analyzable,
+            playbook_to_execute=None,
+            tlp=Job.TLP.CLEAR.value,
+        )
+        custom_az.analyzers_to_execute.add(analyzer)
+        test_jobs.append(custom_az)
+
+        # Custom job: analyzers + connectors
+        custom_az_cn = Job.objects.create(
+            user=personal_user,
+            analyzable=self.analyzable,
+            playbook_to_execute=None,
+            tlp=Job.TLP.CLEAR.value,
+        )
+        custom_az_cn.analyzers_to_execute.add(analyzer)
+        custom_az_cn.connectors_to_execute.add(connector)
+        test_jobs.append(custom_az_cn)
+
+        # Custom job: empty analyzers & connectors
+        custom_empty = Job.objects.create(
+            user=org1_member,
+            analyzable=self.analyzable,
+            playbook_to_execute=None,
+            tlp=Job.TLP.CLEAR.value,
+        )
+        test_jobs.append(custom_empty)
+
+        resp = self.client.get(self.jobs_list_uri, {"page_size": 25})
+        self.assertEqual(resp.status_code, 200)
+        results_by_id = {row["id"]: row for row in resp.json()["results"]}
+
+        for job in test_jobs:
+            self.assertIn(job.pk, results_by_id)
+            expected_pivots = list(job.pivots_to_execute.all().values_list("name", flat=True))
+            self.assertEqual(
+                results_by_id[job.pk]["pivots_to_execute"],
+                expected_pivots,
+                msg=f"Mismatch for job {job.pk} (user={job.user}, playbook={job.playbook_to_execute})",
+            )
+
+        for job in test_jobs:
+            job.delete()
 
 
 class TagViewsetTests(CustomViewSetTestCase):

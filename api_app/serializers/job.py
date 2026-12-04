@@ -9,6 +9,7 @@ from typing import Dict, Generator, List, Union
 import django.core
 from django.conf import settings
 from django.db.models import Q, QuerySet
+from django.db.models.manager import BaseManager
 from django.http import QueryDict
 from django.utils.timezone import now
 from rest_framework import serializers as rfs
@@ -25,7 +26,7 @@ from api_app.connectors_manager.models import ConnectorConfig
 from api_app.defaults import default_runtime
 from api_app.helpers import calculate_md5, gen_random_colorhex
 from api_app.investigations_manager.models import Investigation
-from api_app.models import Comment, Job, Tag
+from api_app.models import Comment, Job, OrganizationPluginConfiguration, Parameter, PluginConfig, Tag
 from api_app.playbooks_manager.models import PlaybookConfig
 from api_app.serializers import AbstractBIInterface
 from api_app.serializers.report import AbstractReportSerializerInterface
@@ -392,6 +393,228 @@ class CommentSerializer(rfs.ModelSerializer):
         return super().create(validated_data)
 
 
+class JobListBatchSerializer(rfs.ListSerializer):
+    """
+    Batches pivot resolution for ``JobListSerializer(many=True)`` so listing jobs
+    stays O(1) in SQL queries regardless of page size or number of distinct owners.
+    """
+
+    @staticmethod
+    def _extract_owner_orgs(jobs: List[Job]) -> Dict[object, object]:
+        """Return a mapping of distinct job owner IDs to their organization IDs."""
+        owner_org_by_id: Dict[object, object] = {}
+        for job in jobs:
+            owner_id = job.user_id
+            if owner_id not in owner_org_by_id:
+                owner = job.user
+                owner_org_by_id[owner_id] = (
+                    owner.membership.organization_id if owner and owner.has_membership() else None
+                )
+        return owner_org_by_id
+
+    @staticmethod
+    def _get_disabled_pivot_ids_by_org(org_ids: set, pivot_ct) -> set:
+        """Return ``(organization_id, pivot_id)`` pairs disabled at the org level."""
+        if not org_ids:
+            return set()
+        return set(
+            OrganizationPluginConfiguration.objects.filter(
+                content_type=pivot_ct,
+                organization_id__in=org_ids,
+                disabled=True,
+            ).values_list("organization_id", "object_id")
+        )
+
+    @staticmethod
+    def _get_required_params_by_module(all_pivots: list) -> Dict[int, set]:
+        """Return required parameter IDs grouped by ``python_module_id``."""
+        required_params_by_module: Dict[int, set] = {}
+        for module_id, param_id in Parameter.objects.filter(
+            python_module_id__in={p.python_module_id for p in all_pivots},
+            required=True,
+        ).values_list("python_module_id", "pk"):
+            required_params_by_module.setdefault(module_id, set()).add(param_id)
+        return required_params_by_module
+
+    @staticmethod
+    def _get_visible_pivot_configs(
+        all_pivots: list,
+        required_param_ids: set,
+        owner_org_by_id: Dict[object, object],
+        org_ids: set,
+    ) -> list:
+        """Fetch required ``PluginConfig`` tuples visible to any owner or org on the page."""
+        candidate_pivot_ids = [p.pk for p in all_pivots if not p.disabled and p.health_check_status]
+        if not required_param_ids or not candidate_pivot_ids:
+            return []
+        non_null_owner_ids = [oid for oid in owner_org_by_id if oid is not None]
+        visibility_q = Q(owner__isnull=True)
+        if non_null_owner_ids:
+            visibility_q |= Q(owner_id__in=non_null_owner_ids)
+        if org_ids:
+            visibility_q |= Q(for_organization=True, owner__membership__organization_id__in=org_ids)
+        return list(
+            PluginConfig.objects.filter(
+                pivot_config_id__in=candidate_pivot_ids,
+                parameter_id__in=required_param_ids,
+            )
+            .filter(visibility_q)
+            .values_list(
+                "pivot_config_id",
+                "parameter_id",
+                "owner_id",
+                "for_organization",
+                "owner__membership__organization_id",
+            )
+        )
+
+    @staticmethod
+    def _configured_params_for_owner(owner_id, org_id, visible_configs: list) -> Dict[int, set]:
+        """Map each pivot ID to the set of required parameter IDs visible to ``owner_id``."""
+        configured_by_pivot: Dict[int, set] = {}
+        for pivot_id, param_id, cfg_owner_id, for_org, cfg_org_id in visible_configs:
+            is_visible = (
+                cfg_owner_id is None
+                or (owner_id is not None and cfg_owner_id == owner_id)
+                or (org_id is not None and for_org and cfg_org_id == org_id)
+            )
+            if is_visible:
+                configured_by_pivot.setdefault(pivot_id, set()).add(param_id)
+        return configured_by_pivot
+
+    @staticmethod
+    def _is_pivot_runnable_for_owner(
+        pivot,
+        org_id,
+        disabled_for_org: set,
+        required_params_by_module: Dict[int, set],
+        configured_by_pivot: Dict[int, set],
+    ) -> bool:
+        """Return whether ``pivot`` is enabled, healthy, and configured for the owner."""
+        if pivot.disabled or not pivot.health_check_status:
+            return False
+        if org_id is not None and (org_id, pivot.pk) in disabled_for_org:
+            return False
+        req_params = required_params_by_module.get(pivot.python_module_id, set())
+        if req_params and not req_params.issubset(configured_by_pivot.get(pivot.pk, set())):
+            return False
+        return True
+
+    @classmethod
+    def _compute_runnable_pivots_by_owner(
+        cls,
+        all_pivots: list,
+        owner_org_by_id: Dict[object, object],
+        pivot_ct,
+    ) -> Dict[object, set]:
+        """Compute the set of runnable pivot IDs for each distinct job owner."""
+        org_ids = {org_id for org_id in owner_org_by_id.values() if org_id is not None}
+        disabled_for_org = cls._get_disabled_pivot_ids_by_org(org_ids, pivot_ct)
+        required_params_by_module = cls._get_required_params_by_module(all_pivots)
+        required_param_ids = {pid for pset in required_params_by_module.values() for pid in pset}
+        visible_configs = cls._get_visible_pivot_configs(
+            all_pivots,
+            required_param_ids,
+            owner_org_by_id,
+            org_ids,
+        )
+
+        runnable_by_owner_id: Dict[object, set] = {}
+        for owner_id, org_id in owner_org_by_id.items():
+            configured_by_pivot = cls._configured_params_for_owner(owner_id, org_id, visible_configs)
+            runnable_by_owner_id[owner_id] = {
+                pivot.pk
+                for pivot in all_pivots
+                if cls._is_pivot_runnable_for_owner(
+                    pivot,
+                    org_id,
+                    disabled_for_org,
+                    required_params_by_module,
+                    configured_by_pivot,
+                )
+            }
+        return runnable_by_owner_id
+
+    @staticmethod
+    def _match_custom_job_pivots(
+        job: Job,
+        all_pivots: list,
+        pivot_req_analyzers: Dict[int, set],
+        pivot_req_connectors: Dict[int, set],
+    ) -> list:
+        """Match pivots compatible with a non-playbook job's analyzers and connectors."""
+        job_analyzer_pks = {a.pk for a in job.analyzers_to_execute.all()}
+        job_connector_pks = {c.pk for c in job.connectors_to_execute.all()}
+        matched = []
+        for pivot in all_pivots:
+            req_analyzers = pivot_req_analyzers[pivot.pk]
+            req_connectors = pivot_req_connectors[pivot.pk]
+            if job_analyzer_pks and not (req_analyzers and req_analyzers.issubset(job_analyzer_pks)):
+                continue
+            if job_connector_pks and not (req_connectors and req_connectors.issubset(job_connector_pks)):
+                continue
+            matched.append(pivot)
+        return matched
+
+    @classmethod
+    def _build_pivots_by_job_pk(cls, jobs: List[Job]) -> Dict[int, List[str]]:
+        """Precompute runnable pivot names keyed by ``job.pk`` for a page of jobs."""
+        from api_app.pivots_manager.models import PivotConfig
+
+        needs_custom_matching = any(job.playbook_to_execute_id is None for job in jobs)
+        pivots_qs = PivotConfig.objects.all()
+        if needs_custom_matching:
+            pivots_qs = pivots_qs.prefetch_related("related_analyzer_configs", "related_connector_configs")
+        all_pivots = list(pivots_qs)
+        if not all_pivots:
+            return {job.pk: [] for job in jobs}
+
+        owner_org_by_id = cls._extract_owner_orgs(jobs)
+        runnable_by_owner_id = cls._compute_runnable_pivots_by_owner(
+            all_pivots,
+            owner_org_by_id,
+            PivotConfig.get_content_type(),
+        )
+
+        pivot_req_analyzers = (
+            {p.pk: {a.pk for a in p.related_analyzer_configs.all()} for p in all_pivots}
+            if needs_custom_matching
+            else {}
+        )
+        pivot_req_connectors = (
+            {p.pk: {c.pk for c in p.related_connector_configs.all()} for p in all_pivots}
+            if needs_custom_matching
+            else {}
+        )
+
+        pivots_by_job_pk: Dict[int, List[str]] = {}
+        for job in jobs:
+            runnable_pks = runnable_by_owner_id[job.user_id]
+            candidates = (
+                job.playbook_to_execute.pivots.all()
+                if job.playbook_to_execute_id is not None
+                else cls._match_custom_job_pivots(
+                    job,
+                    all_pivots,
+                    pivot_req_analyzers,
+                    pivot_req_connectors,
+                )
+            )
+            pivots_by_job_pk[job.pk] = [pivot.name for pivot in candidates if pivot.pk in runnable_pks]
+        return pivots_by_job_pk
+
+    def to_representation(self, data):
+        """Serialize a page of ``Job`` objects with precomputed pivot names."""
+        iterable = data.all() if isinstance(data, BaseManager) else list(data)
+        if not iterable:
+            return []
+        self.child.prefetched_pivots_by_job_pk = self._build_pivots_by_job_pk(iterable)
+        try:
+            return super().to_representation(iterable)
+        finally:
+            self.child.prefetched_pivots_by_job_pk = None
+
+
 class JobListSerializer(_AbstractJobViewSerializer):
     """
     Used for ``list()``.
@@ -399,6 +622,7 @@ class JobListSerializer(_AbstractJobViewSerializer):
 
     class Meta:
         model = Job
+        list_serializer_class = JobListBatchSerializer
         fields = (
             "id",
             "user",
@@ -436,6 +660,10 @@ class JobListSerializer(_AbstractJobViewSerializer):
     md5 = rfs.CharField(source="analyzable.md5", read_only=True)
 
     def get_pivots_to_execute(self, obj: Job):  # skipcq: PYL-R0201
+        """Return runnable pivot names from batch prefetch when available."""
+        prefetched = getattr(self, "prefetched_pivots_by_job_pk", None)
+        if prefetched is not None and obj.pk in prefetched:
+            return prefetched[obj.pk]
         return obj.pivots_to_execute.all().values_list("name", flat=True)
 
 

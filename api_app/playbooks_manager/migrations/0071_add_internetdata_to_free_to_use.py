@@ -26,7 +26,7 @@ def reverse_migrate(apps, schema_editor):
 class Migration(migrations.Migration):
     dependencies = [
         ("playbooks_manager", "0070_add_vpndetection_to_free_to_use"),
-        ("analyzers_manager", "0209_analyzer_config_internetdata"),
+        ("analyzers_manager", "0211_analyzer_config_internetdata"),
     ]
 
     operations = [

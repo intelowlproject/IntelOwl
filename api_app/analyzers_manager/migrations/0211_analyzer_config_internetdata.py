@@ -136,7 +136,7 @@ class Migration(migrations.Migration):
     atomic = False
     dependencies = [
         ("api_app", "0073_alter_updatecheckstatus_last_checked_at_and_more"),
-        ("analyzers_manager", "0208_remove_binaryedge_analyzer"),
+        ("analyzers_manager", "0210_remove_virushee_analyzers"),
     ]
 
     operations = [migrations.RunPython(migrate, reverse_migrate)]

@@ -10,7 +10,7 @@ from api_app.analyzables_manager.models import Analyzable
 from api_app.analyzers_manager.models import AnalyzerConfig, AnalyzerReport
 from api_app.chatbot_manager.agent.tools import build_tools
 from api_app.choices import TLP, Classification
-from api_app.models import Job
+from api_app.models import Job, Tag
 from certego_saas.apps.organization.membership import Membership
 from certego_saas.apps.organization.organization import Organization
 from certego_saas.apps.user.models import User
@@ -52,6 +52,9 @@ class SearchJobsToolTestCase(TestCase):
             status=Job.STATUSES.REPORTED_WITHOUT_FAILS,
             tlp=TLP.RED.value,
         )
+        self.tag = Tag.objects.create(label="phishing", color="#ff0000")
+        self.job.tags.add(self.tag)
+        self.other_job.tags.add(self.tag)
         # Org-mate's RED job (distinct observable + non-RWF status so it doesn't perturb the
         # name/status filters above); visible to self.user only via organization membership.
         self.org_job = Job.objects.create(
@@ -79,6 +82,16 @@ class SearchJobsToolTestCase(TestCase):
         self.assertEqual(data["errors"], [])
         self.assertEqual(len(data["jobs"]), 1)
         self.assertEqual(data["jobs"][0]["id"], self.job.pk)
+
+    def test_search_jobs_matches_tags_and_returns_tag_evidence(self):
+        second_tag = Tag.objects.create(label="phishing-campaign", color="#00ff00")
+        self.job.tags.add(second_tag)
+        result = self.search_jobs.invoke({"query": "phish"})
+        data = json.loads(result)
+
+        self.assertEqual(data["errors"], [])
+        self.assertEqual([job["id"] for job in data["jobs"]], [self.job.pk])
+        self.assertEqual(set(data["jobs"][0]["tags"]), {"phishing", "phishing-campaign"})
 
     def test_search_jobs_respects_user_isolation(self):
         other_tools = build_tools(user=self.other_user)

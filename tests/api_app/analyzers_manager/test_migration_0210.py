@@ -1,136 +1,140 @@
+# This file is a part of IntelOwl https://github.com/intelowlproject/IntelOwl
+# See the file 'LICENSE' for copying permission.
+
 from importlib import import_module
 
 from django.contrib.contenttypes.models import ContentType
 from django.db import connection
 from django.db.migrations.loader import MigrationLoader
-from django_celery_beat.models import CrontabSchedule, PeriodicTask
+from django_celery_beat.models import PeriodicTask
+from kombu import uuid
 
-from api_app.analyzers_manager.models import AnalyzerConfig
-from api_app.choices import PythonModuleBasePaths
-from api_app.models import OrganizationPluginConfiguration
-from api_app.playbooks_manager.models import PlaybookConfig
+from api_app.analyzables_manager.models import Analyzable
+from api_app.analyzers_manager.models import AnalyzerConfig, AnalyzerReport
+from api_app.choices import Classification
+from api_app.models import Job, OrganizationPluginConfiguration, Parameter, PluginConfig, PythonModule
 from certego_saas.apps.organization.organization import Organization
 from tests import CustomTestCase
 
-analyzer_migration = import_module("api_app.analyzers_manager.migrations.0210_remove_inquest_analyzers")
-playbook_migration = import_module(
-    "api_app.playbooks_manager.migrations.0071_remove_inquest_from_reputation_playbooks"
-)
+migration = import_module("api_app.analyzers_manager.migrations.0210_remove_virushee_analyzers")
+
+# name, module, base path and type of the analyzer configs the migration removes
+REMOVED_ANALYZERS = [
+    ("Virushee_CheckHash", *migration.REMOVED_MODULES[0], "observable"),
+    ("Virushee_Scan", *migration.REMOVED_MODULES[1], "file"),
+]
 
 
-class RemoveInQuestAnalyzersMigrationTestCase(CustomTestCase):
-    def test_removed_analyzers_and_playbook_references(self):
-        apps = MigrationLoader(connection).project_state().apps
-        HistoricalPythonModule = apps.get_model("api_app", "PythonModule")
-        HistoricalParameter = apps.get_model("api_app", "Parameter")
-        HistoricalPluginConfig = apps.get_model("api_app", "PluginConfig")
-        HistoricalAnalyzerConfig = apps.get_model("analyzers_manager", "AnalyzerConfig")
-
-        schedule = CrontabSchedule.objects.create(minute="0", hour="0")
-        update_task = PeriodicTask.objects.create(
-            name="InQuestTestUpdate",
-            task="intel_owl.tasks.update",
-            crontab=schedule,
+class RemoveVirusheeMigrationTestCase(CustomTestCase):
+    def _create_analyzer(self, apps, name, module, base_path, analyzer_type):
+        # Recreate the analyzer with all three periodic tasks and a secret, as an
+        # instance that had it configured would have them.
+        crontab = apps.get_model("django_celery_beat", "CrontabSchedule").objects.create(minute="0", hour="0")
+        historical_task = apps.get_model("django_celery_beat", "PeriodicTask")
+        tasks = {
+            "update": historical_task.objects.create(
+                name=f"{name}TestUpdate", task="intel_owl.tasks.update", crontab=crontab
+            ),
+            "health_check": historical_task.objects.create(
+                name=f"{name}TestHealthCheck", task="intel_owl.tasks.health_check", crontab=crontab
+            ),
+            "rate_limit": historical_task.objects.create(
+                name=f"{name}TestRateLimitCleaner",
+                task="enable_configuration_for_org_for_rate_limit",
+                crontab=crontab,
+            ),
+        }
+        pm = apps.get_model("api_app", "PythonModule").objects.create(
+            module=module, base_path=base_path, update_task=tasks["update"]
         )
-        python_module = HistoricalPythonModule.objects.create(
-            module="inquest.InQuest",
-            base_path=PythonModuleBasePaths.ObservableAnalyzer.value,
-            update_task_id=update_task.pk,
+        config = apps.get_model("analyzers_manager", "AnalyzerConfig").objects.create(
+            name=name,
+            python_module=pm,
+            description="test",
+            disabled=False,
+            type=analyzer_type,
+            observable_supported=["hash"] if analyzer_type == "observable" else [],
+            run_hash=False,
+            health_check_task=tasks["health_check"],
         )
-
-        configs = []
-        health_check_tasks = []
-        rate_limit_tasks = []
-        organization = Organization.create("inquest_migration_test_org", self.user)
-        content_type = ContentType.objects.get_for_model(AnalyzerConfig)
-        for config_name in ["InQuest_DFI", "InQuest_IOCdb", "InQuest_REPdb"]:
-            health_check_task = PeriodicTask.objects.create(
-                name=f"{config_name}TestHealthCheck",
-                task="intel_owl.tasks.health_check",
-                crontab=schedule,
-            )
-            rate_limit_task = PeriodicTask.objects.create(
-                name=f"{config_name}TestRateLimit",
-                task="intel_owl.tasks.enable_configuration_for_org_for_rate_limit",
-                crontab=schedule,
-            )
-            config = AnalyzerConfig.objects.create(
-                name=config_name,
-                python_module_id=python_module.pk,
-                description="test",
-                type="observable",
-                observable_supported=["ip", "domain"],
-                health_check_task=health_check_task,
-            )
-            OrganizationPluginConfiguration.objects.create(
-                content_type=content_type,
-                object_id=config.pk,
-                organization=organization,
-                rate_limit_enable_task=rate_limit_task,
-            )
-            configs.append(config)
-            health_check_tasks.append(health_check_task)
-            rate_limit_tasks.append(rate_limit_task)
-
-        parameter = HistoricalParameter.objects.create(
-            python_module_id=python_module.pk,
+        parameter = apps.get_model("api_app", "Parameter").objects.create(
             name="api_key_name",
             type="str",
             description="test",
             is_secret=True,
-            required=False,
+            required=True,
+            python_module=pm,
         )
-        plugin_config = HistoricalPluginConfig.objects.create(
-            parameter_id=parameter.pk,
-            value="test",
+        value = apps.get_model("api_app", "PluginConfig").objects.create(
+            parameter=parameter,
+            value="secret",
             owner_id=self.user.pk,
             for_organization=False,
-            analyzer_config_id=configs[0].pk,
+            analyzer_config=config,
         )
+        return pm, config, parameter, value, tasks
 
-        playbooks = PlaybookConfig.objects.filter(
-            name__in=[
-                "Popular_IP_Reputation_Services",
-                "Popular_URL_Reputation_Services",
-            ]
-        )
-        repdb_config = AnalyzerConfig.objects.get(name="InQuest_REPdb")
-        for playbook in playbooks:
-            playbook.analyzers.add(repdb_config)
+    def test_analyzers_absent_after_migrations(self):
+        for name, module, base_path, _ in REMOVED_ANALYZERS:
+            with self.subTest(name=name):
+                self.assertFalse(AnalyzerConfig.objects.filter(name=name).exists())
+                self.assertFalse(PythonModule.objects.filter(module=module, base_path=base_path).exists())
 
-        playbook_migration.remove_inquest_from_reputation_playbooks(apps, None)
-        self.assertEqual(playbooks.count(), 2)
-        for playbook in playbooks:
-            self.assertFalse(playbook.analyzers.filter(pk=repdb_config.pk).exists())
+    def test_analyzers_removed_and_existing_jobs_survive(self):
+        apps = MigrationLoader(connection).project_state().apps
+        org = Organization.create("test_org", self.user)
+        kept_config = AnalyzerConfig.objects.get(name="Classic_DNS")
+        created = []
+        for name, module, base_path, analyzer_type in REMOVED_ANALYZERS:
+            pm, config, parameter, value, tasks = self._create_analyzer(
+                apps, name, module, base_path, analyzer_type
+            )
+            org_configuration = OrganizationPluginConfiguration.objects.create(
+                content_type=ContentType.objects.get_for_model(AnalyzerConfig),
+                object_id=config.pk,
+                organization=org,
+                disabled=True,
+                rate_limit_enable_task_id=tasks["rate_limit"].pk,
+            )
+            removed_config = AnalyzerConfig.objects.get(pk=config.pk)
+            analyzable = Analyzable.objects.create(name=f"{name}.com", classification=Classification.GENERIC)
+            job = Job.objects.create(analyzable=analyzable, status=Job.STATUSES.REPORTED_WITHOUT_FAILS.value)
+            job.analyzers_requested.set([removed_config, kept_config])
+            job.analyzers_to_execute.set([removed_config, kept_config])
+            for report_config in (removed_config, kept_config):
+                AnalyzerReport.objects.create(
+                    report={},
+                    job=job,
+                    config=report_config,
+                    status=AnalyzerReport.STATUSES.SUCCESS.value,
+                    task_id=str(uuid()),
+                    parameters={},
+                )
+            created.append((name, pm, parameter, value, tasks, org_configuration, job))
 
-        analyzer_migration.remove_inquest_analyzers(apps, None)
+        migration.migrate(apps, None)
 
-        self.assertFalse(
-            HistoricalAnalyzerConfig.objects.filter(name__in=analyzer_migration.REMOVED_CONFIGS).exists()
-        )
-        self.assertFalse(
-            HistoricalPythonModule.objects.filter(
-                module=analyzer_migration.INQUEST_MODULE,
-                base_path=analyzer_migration.INQUEST_BASE_PATH,
-            ).exists()
-        )
-        self.assertFalse(
-            OrganizationPluginConfiguration.objects.filter(
-                content_type=content_type,
-                object_id__in=[config.pk for config in configs],
-            ).exists()
-        )
-        self.assertFalse(
-            PeriodicTask.objects.filter(
-                pk__in=[
-                    update_task.pk,
-                    *(task.pk for task in health_check_tasks),
-                    *(task.pk for task in rate_limit_tasks),
-                ]
-            ).exists()
-        )
-        self.assertFalse(HistoricalParameter.objects.filter(pk=parameter.pk).exists())
-        self.assertFalse(HistoricalPluginConfig.objects.filter(pk=plugin_config.pk).exists())
-
-        analyzer_migration.remove_inquest_analyzers(apps, None)
-        playbook_migration.remove_inquest_from_reputation_playbooks(apps, None)
+        for name, pm, parameter, value, tasks, org_configuration, job in created:
+            with self.subTest(name=name):
+                self.assertFalse(AnalyzerConfig.objects.filter(name=name).exists())
+                self.assertFalse(PythonModule.objects.filter(pk=pm.pk).exists())
+                self.assertFalse(Parameter.objects.filter(pk=parameter.pk).exists())
+                self.assertFalse(PluginConfig.objects.filter(pk=value.pk).exists())
+                self.assertFalse(
+                    OrganizationPluginConfiguration.objects.filter(pk=org_configuration.pk).exists()
+                )
+                self.assertFalse(
+                    PeriodicTask.objects.filter(pk__in=[task.pk for task in tasks.values()]).exists()
+                )
+                self.assertTrue(Job.objects.filter(pk=job.pk).exists())
+                self.assertEqual(
+                    list(AnalyzerReport.objects.filter(job=job).values_list("config__name", flat=True)),
+                    ["Classic_DNS"],
+                )
+                self.assertEqual(
+                    list(job.analyzers_requested.values_list("name", flat=True)), ["Classic_DNS"]
+                )
+                self.assertEqual(
+                    list(job.analyzers_to_execute.values_list("name", flat=True)), ["Classic_DNS"]
+                )
+        self.assertTrue(AnalyzerConfig.objects.filter(name="Classic_DNS").exists())

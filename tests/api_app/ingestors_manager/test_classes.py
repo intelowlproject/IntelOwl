@@ -18,7 +18,7 @@ class IngestorTestCase(CustomTestCase):
 
         subclasses = Ingestor.all_subclasses()
         for subclass in subclasses:
-            print(f"\nTesting Connector {subclass.__name__}")
+            print(f"\nTesting Ingestor {subclass.__name__}")
             configs = IngestorConfig.objects.filter(python_module=subclass.python_module)
             if not configs.exists():
                 self.fail(f"There is a python module {subclass.python_module} without any configuration")

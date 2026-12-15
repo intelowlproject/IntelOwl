@@ -432,6 +432,20 @@ class FireholIPEntry(LocalAnalyzerDBEntry):
         return f"{self.ip_or_subnet} - {self.list_name}"
 
 
+class MirageFeedEntry(LocalAnalyzerDBEntry):
+    value = models.CharField(max_length=50, db_index=True)
+    list_name = models.CharField(max_length=20)
+    details = models.JSONField(default=dict)
+
+    class Meta:
+        verbose_name = "Mirage Feed Entry"
+        verbose_name_plural = "Mirage Feed Entries"
+        unique_together = (("value", "list_name"),)
+
+    def __str__(self):
+        return f"{self.value} - {self.list_name}"
+
+
 class Ja4DBEntry(LocalAnalyzerDBEntry):
     fingerprint_type = models.CharField(max_length=20, db_index=True)
     fingerprint_value = models.CharField(max_length=1024, db_index=True)

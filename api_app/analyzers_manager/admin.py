@@ -14,6 +14,7 @@ from api_app.analyzers_manager.models import (
     SpamhausDropItem,
     StratosphereIPEntry,
     FireholIPEntry,
+    MirageFeedEntry,
 )
 
 
@@ -72,6 +73,13 @@ class FireholIPEntryAdmin(admin.ModelAdmin):
     list_display = ["ip_or_subnet", "list_name", "network_address", "updated_at"]
     list_filter = ["list_name"]
     search_fields = ["ip_or_subnet", "network_address"]
+
+
+@admin.register(MirageFeedEntry)
+class MirageFeedEntryAdmin(admin.ModelAdmin):
+    list_display = ["value", "list_name", "updated_at"]
+    list_filter = ["list_name"]
+    search_fields = ["value"]
 
 
 @admin.register(Ja4DBEntry)

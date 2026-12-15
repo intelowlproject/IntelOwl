@@ -22,6 +22,11 @@ _ATTACKERS = "attackers"
 _SCANNERS = "known_scanners"
 _INT_FIELDS = ("asn", "sensors", "networks", "hits", "confidence")
 _LIST_FIELDS = ("services", "tags", "cves", "attack")
+# shared addresses as defined by the feed's generator (common.shared_address), capped like its STIX confidence
+_SHARED_TAGS = {"cgnat"}
+_VPN_ONLY_TAGS = {"vpn-bruteforce", "web-exploit", "web-scan"}
+_VPN_ONLY_ATTACK = {"T1110", "T1190", "T1595"}
+_SHARED_CONFIDENCE = 50
 
 
 class OffSeqMirageFeed(classes.ObservableAnalyzer):
@@ -96,6 +101,17 @@ class OffSeqMirageFeed(classes.ObservableAnalyzer):
         record["kev"] = record.get("kev") == "true"
         return record
 
+    @staticmethod
+    def _shared_address(record: dict) -> bool:
+        tags = set(record["tags"])
+        vpn_bruteforce_only = (
+            "vpn-bruteforce" in tags
+            and tags <= _VPN_ONLY_TAGS
+            and set(record["attack"]) <= _VPN_ONLY_ATTACK
+            and not record["cves"]
+        )
+        return bool(tags & _SHARED_TAGS) or vpn_bruteforce_only
+
     def _do_create_data_model(self) -> bool:
         report = self.report.report
         return super()._do_create_data_model() and (report.get("found") or report.get("known_scanner"))
@@ -115,7 +131,10 @@ class OffSeqMirageFeed(classes.ObservableAnalyzer):
             else:
                 # the feed keeps VPN and Tor exits out of its block lists
                 data_model.evaluation = self.EVALUATIONS.MALICIOUS.value
-            data_model.reliability = report["confidence"] // 10
+            confidence = report["confidence"]
+            if self._shared_address(report):
+                confidence = min(confidence, _SHARED_CONFIDENCE)
+            data_model.reliability = confidence // 10
             data_model.asn = report["asn"]
             data_model.org_name = (report["as_org"] or "")[:100] or None
             data_model.country_code = report["country"]

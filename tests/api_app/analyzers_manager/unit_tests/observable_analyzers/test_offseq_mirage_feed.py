@@ -27,6 +27,8 @@ ATTACKERS_CSV = (
     '45.91.20.41,9009,"VPN Consumer Milan, Italy",IT,2026-12-08T08:00:00Z,2026-12-09T03:00:00Z,'
     "http,shell-commands;vpn-exit;web-exploit,CVE-2017-9841;CVE-2025-55182,true,"
     "T1059;T1110;T1190;T1552;T1552.001;T1595;T1595.002,4,3,57,62\n"
+    "129.222.242.50,14593,Space Exploration Technologies Corporation,US,2026-12-06T23:00:00Z,2026-12-10T14:00:00Z,"
+    "http,cgnat;vpn-bruteforce;web-exploit,,false,T1110;T1190,5,4,104,65\n"
     "2001:db8:4:48::/64,64496,Example AS,NL,2026-12-11T00:00:00Z,2026-12-11T09:00:00Z,"
     "ssh,ssh-bruteforce,,false,T1110,3,2,40,55\n"
 )
@@ -65,7 +67,7 @@ class OffSeqMirageFeedTestCase(BaseAnalyzerTest):
     def test_update_populates_db(self):
         with patch("requests.get", side_effect=_feed):
             self.assertTrue(OffSeqMirageFeed.update())
-        self.assertEqual(MirageFeedEntry.objects.filter(list_name="attackers").count(), 5)
+        self.assertEqual(MirageFeedEntry.objects.filter(list_name="attackers").count(), 6)
         self.assertEqual(MirageFeedEntry.objects.filter(list_name="known_scanners").count(), 4)
 
     def test_failed_update_keeps_data(self):
@@ -73,7 +75,7 @@ class OffSeqMirageFeedTestCase(BaseAnalyzerTest):
             OffSeqMirageFeed.update()
         with patch("requests.get", return_value=MockUpResponse({}, 200, text="", content=b"")):
             self.assertFalse(OffSeqMirageFeed.update())
-        self.assertEqual(MirageFeedEntry.objects.filter(list_name="attackers").count(), 5)
+        self.assertEqual(MirageFeedEntry.objects.filter(list_name="attackers").count(), 6)
 
     def test_listed_ip_returns_its_record(self):
         result = self._run("36.255.97.39")
@@ -146,6 +148,13 @@ class OffSeqMirageFeedTestCase(BaseAnalyzerTest):
         self.assertEqual(dm.asn, 403005)
         self.assertEqual(dm.external_references, ["https://feeds.offseq.com/ip/36.255.97.39"])
         self.assertEqual(dm.tags, [])
+
+    def test_shared_address_is_capped_below_the_malicious_floor(self):
+        # VPN brute force only (confidence 65) and carrier-grade NAT, capped at 50 like the feed's STIX
+        for ip in ("1.4.161.232", "129.222.242.50"):
+            dm = self._data_model(ip)
+            self.assertEqual(dm.evaluation, "malicious")
+            self.assertEqual(dm.reliability, 5)
 
     def test_tor_exit_is_tagged_not_evaluated(self):
         dm = self._data_model("45.84.107.100")

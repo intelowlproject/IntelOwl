@@ -3,6 +3,7 @@
 import os
 
 from django.conf import settings
+from django.core.files.base import ContentFile
 from django.utils.timezone import now
 
 from api_app.analyzables_manager.models import Analyzable
@@ -17,7 +18,9 @@ from api_app.analyzers_manager.observable_analyzers import (
     tweetfeeds,
 )
 from api_app.choices import Classification
+from api_app.data_model_manager.models import FileDataModel
 from api_app.models import Job
+from api_app.user_events_manager.models import UserAnalyzableEvent
 from intel_owl.tasks import check_stuck_analysis, remove_old_jobs
 
 from . import CustomTestCase, get_logger
@@ -73,13 +76,82 @@ class CronTests(CustomTestCase):
             finished_analysis_time=now(),
         )
         self.assertEqual(remove_old_jobs(), 0)
+        self.assertTrue(Job.objects.filter(pk=_job.pk).exists())
 
         _job.finished_analysis_time = now() - datetime.timedelta(days=10)
         _job.save()
         an_pk = an.pk
+        job_pk = _job.pk
         self.assertEqual(remove_old_jobs(), 1)
+        self.assertFalse(Job.objects.filter(pk=job_pk).exists())
         # verify orphaned analyzable is also cleaned up
         self.assertFalse(Analyzable.objects.filter(pk=an_pk).exists())
+
+    def test_remove_old_jobs_preserves_artifact_with_saved_evaluation(self):
+        import datetime
+
+        an = Analyzable.objects.create(
+            name="sample.txt",
+            classification=Classification.FILE,
+            file=ContentFile(b"sample contents", name="sample.txt"),
+        )
+        file_name = an.file.name
+        evaluation = FileDataModel.objects.create(evaluation="malicious")
+        event = UserAnalyzableEvent.objects.create(
+            user=self.user,
+            analyzable=an,
+            data_model=evaluation,
+            reason="Confirmed by analyst",
+        )
+        job = Job.objects.create(
+            user=self.user,
+            status=Job.STATUSES.FAILED.value,
+            analyzable=an,
+            received_request_time=now(),
+            finished_analysis_time=now() - datetime.timedelta(days=10),
+        )
+
+        self.assertEqual(remove_old_jobs(), 1)
+
+        self.assertFalse(Job.objects.filter(pk=job.pk).exists())
+        retained_analyzable = Analyzable.objects.get(pk=an.pk)
+        self.assertTrue(retained_analyzable.file.storage.exists(file_name))
+        self.assertTrue(Analyzable.objects.visible_for_user(self.user).filter(pk=an.pk).exists())
+        retained_event = UserAnalyzableEvent.objects.get(pk=event.pk)
+        self.assertEqual(retained_event.reason, "Confirmed by analyst")
+        self.assertEqual(retained_event.data_model.evaluation, "malicious")
+        self.assertEqual(
+            retained_analyzable.user_events.visible_for_user(self.user).get().pk,
+            event.pk,
+        )
+
+    def test_remove_old_jobs_preserves_artifact_with_another_job(self):
+        import datetime
+
+        an = Analyzable.objects.create(
+            name="8.8.8.8",
+            classification=Classification.IP,
+        )
+        expired_job = Job.objects.create(
+            user=self.user,
+            status=Job.STATUSES.FAILED.value,
+            analyzable=an,
+            received_request_time=now(),
+            finished_analysis_time=now() - datetime.timedelta(days=10),
+        )
+        recent_job = Job.objects.create(
+            user=self.user,
+            status=Job.STATUSES.FAILED.value,
+            analyzable=an,
+            received_request_time=now(),
+            finished_analysis_time=now(),
+        )
+
+        self.assertEqual(remove_old_jobs(), 1)
+
+        self.assertFalse(Job.objects.filter(pk=expired_job.pk).exists())
+        self.assertTrue(Job.objects.filter(pk=recent_job.pk).exists())
+        self.assertTrue(Analyzable.objects.filter(pk=an.pk).exists())
 
     @if_mock_connections(skip("not working without connection"))
     def test_maxmind_updater(self):

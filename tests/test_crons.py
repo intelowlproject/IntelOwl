@@ -1,8 +1,11 @@
 # This file is a part of IntelOwl https://github.com/intelowlproject/IntelOwl
 # See the file 'LICENSE' for copying permission.
+import datetime
 import os
+from tempfile import TemporaryDirectory
 
 from django.conf import settings
+from django.core.files.uploadedfile import SimpleUploadedFile
 from django.utils.timezone import now
 
 from api_app.analyzables_manager.models import Analyzable
@@ -17,19 +20,127 @@ from api_app.analyzers_manager.observable_analyzers import (
     tweetfeeds,
 )
 from api_app.choices import Classification
+from api_app.data_model_manager.models import DomainDataModel
 from api_app.models import Job
+from api_app.user_events_manager.choices import DecayProgressionEnum
+from api_app.user_events_manager.models import UserAnalyzableEvent, UserDomainWildCardEvent
 from intel_owl.tasks import check_stuck_analysis, remove_old_jobs
 
-from . import CustomTestCase, get_logger
+from . import CustomTestCase, CustomViewSetTestCase, get_logger
 from .mock_utils import MockUpResponse, if_mock_connections, patch, skip
 
 logger = get_logger()
 
 
+@patch.dict(os.environ, {"OLD_JOBS_RETENTION_DAYS": "2"})
+class JobRetentionTests(CustomViewSetTestCase):
+    def test_keep_artifact_with_user_evaluation(self):
+        analyzable = Analyzable.objects.create(name="example.com", classification=Classification.DOMAIN)
+        job = Job.objects.create(
+            user=self.user,
+            analyzable=analyzable,
+            status=Job.STATUSES.REPORTED_WITHOUT_FAILS.value,
+            finished_analysis_time=now() - datetime.timedelta(days=3),
+        )
+        response = self.client.post(
+            "/api/user_event/analyzable",
+            {
+                "analyzable": {"name": analyzable.name},
+                "reason": "Confirmed in a manual review",
+                "decay_progression": DecayProgressionEnum.FIXED.value,
+                "decay_timedelta_days": 0,
+                "data_model_content": {"evaluation": "malicious", "reliability": 8},
+            },
+            format="json",
+        )
+        self.assertEqual(response.status_code, 201, response.content)
+        event = UserAnalyzableEvent.objects.get(pk=response.json()["id"])
+        data_model_id = event.data_model_object_id
+
+        self.assertEqual(remove_old_jobs(), 1)
+
+        self.assertFalse(Job.objects.filter(pk=job.pk).exists())
+        event.refresh_from_db()
+        self.assertEqual(event.analyzable_id, analyzable.pk)
+        self.assertEqual(event.data_model.pk, data_model_id)
+        response = self.client.get(f"/api/analyzable/{analyzable.pk}/history")
+        self.assertEqual(response.status_code, 200, response.content)
+        history = response.json()
+        self.assertEqual(history["jobs"], [])
+        self.assertEqual(history["user_events"][0]["reason"], "Confirmed in a manual review")
+        self.assertEqual(history["user_events"][0]["data_model"]["evaluation"], "malicious")
+
+    def test_remove_file_after_last_job_expires_and_allow_reupload(self):
+        content = b"Sample file for job retention\n"
+        with TemporaryDirectory() as media_root, self.settings(MEDIA_ROOT=media_root):
+            analyzable = Analyzable.objects.create(
+                name="sample.txt",
+                classification=Classification.FILE,
+                file=SimpleUploadedFile("sample.txt", content),
+            )
+            expired = now() - datetime.timedelta(days=3)
+            Job.objects.create(
+                user=self.user,
+                analyzable=analyzable,
+                status=Job.STATUSES.REPORTED_WITHOUT_FAILS.value,
+                finished_analysis_time=expired,
+            )
+            recent_job = Job.objects.create(
+                user=self.user,
+                analyzable=analyzable,
+                status=Job.STATUSES.REPORTED_WITHOUT_FAILS.value,
+                finished_analysis_time=now(),
+            )
+            storage, file_name = analyzable.file.storage, analyzable.file.name
+
+            self.assertEqual(remove_old_jobs(), 1)
+            recent_job.refresh_from_db()
+            self.assertTrue(storage.exists(file_name))
+
+            recent_job.finished_analysis_time = expired
+            recent_job.save(update_fields=["finished_analysis_time"])
+            self.assertEqual(remove_old_jobs(), 1)
+            self.assertFalse(Analyzable.objects.filter(pk=analyzable.pk).exists())
+            self.assertFalse(storage.exists(file_name))
+
+            with patch("intel_owl.tasks.job_pipeline.apply_async"):
+                response = self.client.post(
+                    "/api/analyze_file",
+                    {
+                        "file": SimpleUploadedFile("sample.txt", content),
+                        "analyzers_requested": ["File_Info"],
+                    },
+                    format="multipart",
+                )
+            self.assertEqual(response.status_code, 200, response.content)
+            new_artifact = Job.objects.get(pk=response.json()["job_id"]).analyzable
+            self.assertEqual(new_artifact.read(), content)
+
+    def test_keep_wildcard_rule_when_artifact_expires(self):
+        analyzable = Analyzable.objects.create(name="example.com", classification=Classification.DOMAIN)
+        rule = UserDomainWildCardEvent.objects.create(
+            user=self.user,
+            query=r"^example\.com$",
+            data_model=DomainDataModel.objects.create(evaluation="malicious", reliability=8),
+        )
+        self.assertTrue(rule.analyzables.filter(pk=analyzable.pk).exists())
+        Job.objects.create(
+            user=self.user,
+            analyzable=analyzable,
+            status=Job.STATUSES.REPORTED_WITHOUT_FAILS.value,
+            finished_analysis_time=now() - datetime.timedelta(days=3),
+        )
+
+        self.assertEqual(remove_old_jobs(), 1)
+
+        self.assertFalse(Analyzable.objects.filter(pk=analyzable.pk).exists())
+        rule.refresh_from_db()
+        recreated = Analyzable.objects.create(name=analyzable.name, classification=Classification.DOMAIN)
+        self.assertTrue(rule.analyzables.filter(pk=recreated.pk).exists())
+
+
 class CronTests(CustomTestCase):
     def test_check_stuck_analysis(self):
-        import datetime
-
         an = Analyzable.objects.create(
             name="8.8.8.8",
             classification=Classification.IP,
@@ -58,8 +169,6 @@ class CronTests(CustomTestCase):
         an.delete()
 
     def test_remove_old_jobs(self):
-        import datetime
-
         an = Analyzable.objects.create(
             name="8.8.8.8",
             classification=Classification.IP,

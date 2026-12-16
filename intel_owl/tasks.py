@@ -16,6 +16,7 @@ from celery.worker.consumer import Consumer
 from celery.worker.control import control_command
 from celery.worker.request import Request
 from django.conf import settings
+from django.db import transaction
 from django.utils.timezone import now
 from django_celery_beat.models import PeriodicTask
 from elasticsearch.helpers import bulk
@@ -79,6 +80,7 @@ def remove_old_jobs():
     this is to remove old jobs to avoid to fill the database.
     Retention can be modified.
     """
+    from api_app.analyzables_manager.models import Analyzable
     from api_app.models import Job
 
     logger.info("started remove_old_jobs")
@@ -89,17 +91,15 @@ def remove_old_jobs():
     num_jobs_to_delete = old_jobs.count()
     logger.info(f"found {num_jobs_to_delete} old jobs to delete")
     for old_job in old_jobs.iterator():
-        analyzable = old_job.analyzable
-        # if the job that we are going to delete is the last one, and it has a file
-        if analyzable.jobs.count() == 1 and analyzable.file:
-            analyzable.file.delete()
-        try:
-            old_job.delete()
-        except Job.DoesNotExist as e:
-            logger.warning(f"job {old_job.id} does not exist. Err: {e}", stack_info=True)
-        # clean up orphaned analyzable if no jobs reference it anymore
-        if not analyzable.jobs.exists():
-            analyzable.delete()
+        with transaction.atomic():
+            try:
+                old_job.delete()
+            except Job.DoesNotExist as e:
+                logger.warning(f"job {old_job.id} does not exist. Err: {e}", stack_info=True)
+            # User evaluation saves take the same lock before attaching to the artifact.
+            analyzable = Analyzable.objects.select_for_update().filter(pk=old_job.analyzable_id).first()
+            if analyzable and not analyzable.jobs.exists() and not analyzable.user_events.exists():
+                analyzable.delete()
 
     logger.info("finished remove_old_jobs")
     return num_jobs_to_delete

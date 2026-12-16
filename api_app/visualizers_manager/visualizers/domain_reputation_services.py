@@ -166,27 +166,6 @@ class DomainReputationServices(Visualizer):
             )
             return phishtank_report
 
-    @visualizable_error_handler_with_params("InQuest")
-    def _inquest_repdb(self):
-        try:
-            analyzer_report = self.get_analyzer_reports().get(config__name="InQuest_REPdb")
-        except AnalyzerReport.DoesNotExist:
-            logger.warning("InQuest_REPdb report does not exist")
-        else:
-            success = analyzer_report.report.get("success", False)
-            data = analyzer_report.report.get("data", [])
-            disabled = analyzer_report.status != ReportStatus.SUCCESS or not success or not data
-            inquest_report = self.Title(
-                self.Base(
-                    value="InQuest",
-                    link=analyzer_report.report.get("link", ""),
-                    icon=VisualizableIcon.WARNING,
-                ),
-                self.Base(value="" if disabled else "found"),
-                disable=disabled,
-            )
-            return inquest_report
-
     @visualizable_error_handler_with_params("OTX Alienvault")
     def _otxquery(self):
         try:
@@ -240,8 +219,6 @@ class DomainReputationServices(Visualizer):
         second_level_elements.append(self._phishtank())
 
         second_level_elements.append(self._phishing_army())
-
-        second_level_elements.append(self._inquest_repdb())
 
         second_level_elements.append(self._otxquery())
 

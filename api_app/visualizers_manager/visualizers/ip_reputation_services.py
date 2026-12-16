@@ -117,27 +117,6 @@ class IPReputationServices(Visualizer):
             )
             return threatfox_report
 
-    @visualizable_error_handler_with_params("InQuest")
-    def _inquest_repdb(self):
-        try:
-            analyzer_report = self.get_analyzer_reports().get(config__name="InQuest_REPdb")
-        except AnalyzerReport.DoesNotExist:
-            logger.warning("InQuest_REPdb report does not exist")
-        else:
-            success = analyzer_report.report.get("success", False)
-            data = analyzer_report.report.get("data", [])
-            disabled = analyzer_report.status != ReportStatus.SUCCESS or not success or not data
-            inquest_report = self.Title(
-                self.Base(
-                    value="InQuest",
-                    link=analyzer_report.report.get("link", ""),
-                    icon=VisualizableIcon.WARNING,
-                ),
-                self.Base(value="" if disabled else "found"),
-                disable=disabled,
-            )
-            return inquest_report
-
     @visualizable_error_handler_with_params("AbuseIPDB Categories")
     def _abuse_ipdb(self):
         try:
@@ -355,8 +334,6 @@ class IPReputationServices(Visualizer):
         first_level_elements.append(self._urlhaus())
 
         first_level_elements.append(self._threatfox())
-
-        first_level_elements.append(self._inquest_repdb())
 
         abuse_report, abuse_categories_report = self._abuse_ipdb()
         third_level_elements.append(abuse_report)

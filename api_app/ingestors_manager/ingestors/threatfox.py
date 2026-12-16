@@ -17,6 +17,7 @@ class ThreatFox(AbuseCHMixin, Ingestor):
     url = "https://threatfox-api.abuse.ch/api/v1/"
     # Days to check. From 1 to 7
     days: int
+    limit: int
 
     @classmethod
     def update(cls) -> bool:
@@ -35,7 +36,8 @@ class ThreatFox(AbuseCHMixin, Ingestor):
             raise IngestorRunException(f"Query status is invalid: {content['query_status']}")
         if not isinstance(content["data"], list):
             raise IngestorRunException(f"Content {content} not expected")
-        for elem in content["data"]:
+        limit = max(0, min(len(content["data"]), self.limit))
+        for elem in content["data"][:limit]:
             if elem["ioc_type"] == "ip:port":
                 # we do not manage ip with the port at the moment
                 yield elem["ioc"].split(":")[0]

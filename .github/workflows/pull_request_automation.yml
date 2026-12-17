@@ -57,6 +57,9 @@ jobs:
       - name: Perform ShellCheck Analysis
         run: bash <(curl -s https://raw.githubusercontent.com/lupaxa-cicd-toolbox/shellcheck/master/src/pipeline.sh)
 
+      - name: Test that ./start exports docker/.env.start.test
+        run: bash docker/tests/test_start_env_export.sh
+
   backend-tests:
     runs-on: ubuntu-latest
     needs: linters

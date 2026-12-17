@@ -26,12 +26,17 @@ class SpamhausDropV4TestCase(BaseAnalyzerTest):
 
     @staticmethod
     def _create_range(cidr, sblid):
-        return SpamhausDropItem.objects.create(
+        # the analyzer tests are unittest.TestCase, so rows another test left behind
+        # are still there: create the row only if it is missing
+        item, _ = SpamhausDropItem.objects.get_or_create(
             data_type="ipv4",
             value=cidr,
-            network_address=cidr.split("/")[0],
-            details={"cidr": cidr, "sblid": sblid, "rir": "apnic"},
+            defaults={
+                "network_address": cidr.split("/")[0],
+                "details": {"cidr": cidr, "sblid": sblid, "rir": "apnic"},
+            },
         )
+        return item
 
     def _seed_ranges(self):
         self._create_range("1.10.16.0/20", "SBL256894")

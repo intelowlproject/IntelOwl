@@ -120,8 +120,13 @@ if [[ ${test_mode["${env_argument}"]} ]]; then
   is_test=true
   test_appendix=".test"
 
+  # the variables must be exported: docker compose interpolates
+  # ${REPO_DOWNLOADER_ENABLED} from the process environment, so a plain `.`
+  # left it empty and repo_downloader.sh ran during `./start test build`
+  set -a
 # shellcheck source=docker/.env.start.test disable=SC1091
   . docker/.env.start.test
+  set +a
 
 else
   is_test=false

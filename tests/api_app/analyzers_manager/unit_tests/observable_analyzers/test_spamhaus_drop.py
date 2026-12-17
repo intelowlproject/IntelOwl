@@ -24,19 +24,21 @@ class SpamhausDropV4TestCase(BaseAnalyzerTest):
             return_value=MockUpResponse(mock_data, 200),
         )
 
+    def setUp(self):
+        super().setUp()
+        # BaseAnalyzerTest is a plain unittest.TestCase, so the database is not rolled
+        # back between tests and rows created by another test in this class are still
+        # there. Start from an empty table.
+        SpamhausDropItem.objects.all().delete()
+
     @staticmethod
     def _create_range(cidr, sblid):
-        # the analyzer tests are unittest.TestCase, so rows another test left behind
-        # are still there: create the row only if it is missing
-        item, _ = SpamhausDropItem.objects.get_or_create(
+        return SpamhausDropItem.objects.create(
             data_type="ipv4",
             value=cidr,
-            defaults={
-                "network_address": cidr.split("/")[0],
-                "details": {"cidr": cidr, "sblid": sblid, "rir": "apnic"},
-            },
+            network_address=cidr.split("/")[0],
+            details={"cidr": cidr, "sblid": sblid, "rir": "apnic"},
         )
-        return item
 
     def _seed_ranges(self):
         self._create_range("1.10.16.0/20", "SBL256894")

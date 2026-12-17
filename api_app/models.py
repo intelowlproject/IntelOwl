@@ -633,10 +633,14 @@ class Job(MP_Node):
             # kill celery tasks using task ids
             celery_app.control.revoke(ids, terminate=True)
 
-            reports.update(status=self.STATUSES.KILLED, end_time=now())
+            reports.update(status=AbstractReport.STATUSES.KILLED, end_time=now())
 
         self.status = self.STATUSES.KILLED
-        self.save(update_fields=["status"])
+        self.finished_analysis_time = get_now()
+        self.save(update_fields=["status", "finished_analysis_time"])
+        # a killed job is final, so the investigation may be concluded now
+        if root_investigation := self.get_root().investigation:
+            root_investigation.set_correct_status(save=True)
         JobConsumer.serialize_and_send_job(self)
 
     def _get_signatures(self, queryset: PythonConfigQuerySet) -> Signature:

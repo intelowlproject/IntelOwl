@@ -571,6 +571,50 @@ class FileJobCreateSerializerTestCase(CustomTestCase):
         zip_analyzer.delete()
         word_analyzer.delete()
 
+    def test_zip_disambiguation_excel_mimetypes(self):
+        """
+        Excel files detected as ZIP must be mapped to the right mimetype:
+        .xlsm -> EXCEL_MACRO2, .xlsx -> DOC, .xls -> EXCEL1.
+        """
+
+        def create_file_analyzer(name, mimetype):
+            """Create a file analyzer supporting only the given mimetype."""
+            analyzer = AnalyzerConfig.objects.create(
+                name=name,
+                python_module=PythonModule.objects.get(
+                    base_path=PythonModuleBasePaths.FileAnalyzer.value,
+                    module="yara_scan.YaraScan",
+                ),
+                description=name,
+                disabled=False,
+                supported_filetypes=[mimetype],
+                type="file",
+                run_hash=False,
+            )
+            self.addCleanup(analyzer.delete)
+            return analyzer
+
+        excel_macro_analyzer = create_file_analyzer("test_excel_macro", MimeTypes.EXCEL_MACRO2.value)
+        excel_openxml_analyzer = create_file_analyzer("test_excel_openxml", MimeTypes.DOC.value)
+        excel_legacy_analyzer = create_file_analyzer("test_excel_legacy", MimeTypes.EXCEL1.value)
+        all_analyzers = [excel_macro_analyzer, excel_openxml_analyzer, excel_legacy_analyzer]
+
+        cases = [
+            ("macro.xlsm", excel_macro_analyzer),
+            ("sheet.xlsx", excel_openxml_analyzer),
+            ("legacy.xls", excel_legacy_analyzer),
+        ]
+        for file_name, expected_analyzer in cases:
+            with self.subTest(file_name=file_name):
+                selected = FileJobSerializer.set_analyzers_to_execute(
+                    self.fas,
+                    all_analyzers,
+                    tlp="CLEAR",
+                    file_mimetype=MimeTypes.ZIP1.value,
+                    file_name=file_name,
+                )
+                self.assertCountEqual(selected, [expected_analyzer])
+
 
 class ObservableJobCreateSerializerTestCase(CustomTestCase):
     def setUp(self) -> None:

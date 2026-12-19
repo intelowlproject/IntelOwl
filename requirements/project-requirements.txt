@@ -66,6 +66,7 @@ pyhashlookup==1.2.0
 pyimpfuzzy==0.5
 pymisp==2.5.0
 pyOneNote==0.0.2
+maldoctrace==1.1.0
 pypdns==2.2.1
 pypssl==2.2
 pysafebrowsing==0.1.1

@@ -44,16 +44,14 @@ class SpamhausDropV4(classes.ObservableAnalyzer):
             db = [item.details for item in qs]
             db.sort(key=lambda x: ipaddress.ip_network(x["cidr"]).network_address)
 
-            insertion = bisect.bisect_left(
+            insertion = bisect.bisect_right(
                 db, ip, key=lambda x: ipaddress.ip_network(x["cidr"]).network_address
             )
 
-            for i in range(insertion, len(db)):
+            for i in range(insertion):
                 network = ipaddress.ip_network(db[i]["cidr"])
                 if ip in network:
                     matches.append(db[i])
-                elif network.network_address > ip:
-                    break
         elif data_type == "asn":
             # ASN Matching
             qs_asn = SpamhausDropItem.objects.filter(data_type="asn", value=str(asn))

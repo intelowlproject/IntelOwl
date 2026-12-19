@@ -56,7 +56,11 @@ class IPDataModelSerializer(BaseDataModelSerializer):
 
 
 class FileDataModelSerializer(BaseDataModelSerializer):
-    signatures = SignatureSerializer(many=True)
+    # Signatures are written by analyzers, never by a user, so they are read
+    # only here. A writable nested serializer is required by DRF, which made
+    # saving an evaluation for a hash fail with "signatures: This field is
+    # required", and made the nested write fail when an empty list was sent.
+    signatures = SignatureSerializer(many=True, read_only=True)
     analyzers_report = SlugRelatedField(slug_field="pk", read_only=True, many=True)
 
     class Meta:

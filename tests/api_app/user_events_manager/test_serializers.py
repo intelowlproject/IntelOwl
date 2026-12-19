@@ -17,6 +17,34 @@ from tests.mock_utils import MockUpRequest
 
 
 class TestUserAnalyzableEventSerializer(CustomTestCase):
+    def test_save_and_read_hash(self):
+        an = Analyzable.objects.create(
+            name="e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+            classification=Classification.HASH,
+        )
+
+        u = UserAnalyzableEventSerializer(
+            data={
+                "analyzable": {"name": an.name},
+                "decay_progression": 0,
+                "decay_timedelta_days": 3,
+                "data_model_content": {"evaluation": "malicious", "reliability": 8},
+            },
+            context={"request": MockUpRequest(user=self.user)},
+        )
+        self.assertTrue(u.is_valid(), u.errors)
+        res: UserAnalyzableEvent = u.save()
+        self.assertEqual(res.data_model.evaluation, "malicious")
+        self.assertEqual(res.data_model.reliability, 8)
+        self.assertEqual(0, res.data_model.signatures.count())
+
+        data = UserAnalyzableEventSerializer(res).data
+        self.assertEqual(data["data_model"]["evaluation"], "malicious")
+        self.assertEqual(data["data_model"]["reliability"], 8)
+        self.assertEqual([], data["data_model"]["signatures"])
+        an.delete()
+        res.delete()
+
     def test_save_and_read(self):
         an = Analyzable.objects.create(
             name="test.com",

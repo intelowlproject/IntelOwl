@@ -1,4 +1,5 @@
 import bisect
+import functools
 import ipaddress
 import json
 import logging
@@ -12,6 +13,14 @@ from api_app.analyzers_manager.models import SpamhausDropItem
 from api_app.choices import Classification
 
 logger = logging.getLogger(__name__)
+
+
+@functools.cache
+def _network(cidr: str) -> ipaddress.IPv4Network | ipaddress.IPv6Network:
+    """Parse a CIDR once. The DROP list holds ~1.8k ranges, and every run parsed
+    each of them twice, once to sort and once to scan, so the parse was most of
+    the matching cost."""
+    return ipaddress.ip_network(cidr)
 
 
 class SpamhausDropV4(classes.ObservableAnalyzer):
@@ -42,18 +51,17 @@ class SpamhausDropV4(classes.ObservableAnalyzer):
             # IP Matching
             qs = SpamhausDropItem.objects.filter(data_type=data_type)
             db = [item.details for item in qs]
-            db.sort(key=lambda x: ipaddress.ip_network(x["cidr"]).network_address)
+            db.sort(key=lambda x: _network(x["cidr"]).network_address)
 
-            insertion = bisect.bisect_left(
-                db, ip, key=lambda x: ipaddress.ip_network(x["cidr"]).network_address
-            )
+            # bisect_right returns the first network that starts after the IP, so
+            # every network that can contain the IP is below that index, including a
+            # wider one that starts before it. bisect_left skipped those (#4258).
+            insertion = bisect.bisect_right(db, ip, key=lambda x: _network(x["cidr"]).network_address)
 
-            for i in range(insertion, len(db)):
-                network = ipaddress.ip_network(db[i]["cidr"])
+            for i in range(insertion):
+                network = _network(db[i]["cidr"])
                 if ip in network:
                     matches.append(db[i])
-                elif network.network_address > ip:
-                    break
         elif data_type == "asn":
             # ASN Matching
             qs_asn = SpamhausDropItem.objects.filter(data_type="asn", value=str(asn))
@@ -93,7 +101,7 @@ class SpamhausDropV4(classes.ObservableAnalyzer):
                 nw_addr = None
                 if data_type in ["ipv4", "ipv6"] and item.get("cidr"):
                     try:
-                        nw_addr = str(ipaddress.ip_network(item.get("cidr")).network_address)
+                        nw_addr = str(_network(item.get("cidr")).network_address)
                     except ValueError:
                         pass
 

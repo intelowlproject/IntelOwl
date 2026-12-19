@@ -1,9 +1,9 @@
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from api_app.choices import Classification
 from api_app.analyzers_manager.models import SpamhausDropItem
 from api_app.analyzers_manager.observable_analyzers.spamhaus_drop import SpamhausDropV4
+from api_app.choices import Classification
 from tests.api_app.analyzers_manager.unit_tests.observable_analyzers.base_test_class import (
     BaseAnalyzerTest,
 )

@@ -82,3 +82,16 @@ class SpamhausDropV4TestCase(BaseAnalyzerTest):
             sorted(item["cidr"] for item in response["details"]),
             ["1.10.16.0/20", "1.10.16.0/24"],
         )
+
+    def test_ip_in_an_overlapping_range_with_a_different_start_is_found(self):
+        """Overlapping ranges that do not share a network address both match."""
+        self._seed_ranges()
+        self._create_range("1.10.24.0/21", "SBL_OVERLAP")
+
+        response = self._run_for_ip("1.10.24.5")
+
+        self.assertTrue(response["found"])
+        self.assertEqual(
+            [item["cidr"] for item in response["details"]],
+            ["1.10.16.0/20", "1.10.24.0/21"],
+        )

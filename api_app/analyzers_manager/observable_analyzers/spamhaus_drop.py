@@ -15,7 +15,7 @@ from api_app.choices import Classification
 logger = logging.getLogger(__name__)
 
 
-@functools.lru_cache(maxsize=None)
+@functools.cache
 def _network(cidr: str) -> ipaddress.IPv4Network | ipaddress.IPv6Network:
     """Parse a CIDR once. The DROP list holds ~1.8k ranges, and every run parsed
     each of them twice, once to sort and once to scan, so the parse was most of
@@ -56,9 +56,7 @@ class SpamhausDropV4(classes.ObservableAnalyzer):
             # bisect_right returns the first network that starts after the IP, so
             # every network that can contain the IP is below that index, including a
             # wider one that starts before it. bisect_left skipped those (#4258).
-            insertion = bisect.bisect_right(
-                db, ip, key=lambda x: _network(x["cidr"]).network_address
-            )
+            insertion = bisect.bisect_right(db, ip, key=lambda x: _network(x["cidr"]).network_address)
 
             for i in range(insertion):
                 network = _network(db[i]["cidr"])

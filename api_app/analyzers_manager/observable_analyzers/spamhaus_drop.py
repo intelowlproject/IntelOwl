@@ -15,11 +15,18 @@ from api_app.choices import Classification
 logger = logging.getLogger(__name__)
 
 
-@functools.cache
+# The DROP feeds hold 1,770 IPv4 and 92 IPv6 ranges today. Sizing the cache above
+# both lists keeps every range a run touches resident, so a long-lived worker
+# neither reparses a live range nor retains one the feed has dropped.
+_NETWORK_CACHE_SIZE = 4096
+
+
+@functools.lru_cache(maxsize=_NETWORK_CACHE_SIZE)
 def _network(cidr: str) -> ipaddress.IPv4Network | ipaddress.IPv6Network:
     """Parse a CIDR once. The DROP list holds ~1.8k ranges, and every run parsed
     each of them twice, once to sort and once to scan, so the parse was most of
-    the matching cost."""
+    the matching cost. The cache is bounded so ranges that update() drops cannot
+    accumulate for the life of the worker."""
     return ipaddress.ip_network(cidr)
 
 

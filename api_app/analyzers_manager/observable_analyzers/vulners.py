@@ -31,8 +31,8 @@ class Vulners(classes.ObservableAnalyzer):
             headers={"Content-Type": "application/json"},
             json={
                 "query": self.observable_name,
-                "skip": self.size,
-                "size": self.skip,
+                "skip": self.skip,
+                "size": self.size,
                 "apiKey": self._api_key_name,
             },
         )

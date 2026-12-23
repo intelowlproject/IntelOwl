@@ -72,6 +72,8 @@ MOCK_RESPONSE = {
 
 
 class OTILabsDomainIntelligenceTestCase(BaseAnalyzerTest):
+    """OTILabsDomainIntelligence with every request mocked."""
+
     analyzer_class = OTILabsDomainIntelligence
 
     @staticmethod
@@ -83,6 +85,7 @@ class OTILabsDomainIntelligenceTestCase(BaseAnalyzerTest):
         return {"_api_key_name": "oti_dummy"}
 
     def _analyzer(self, classification, value, key="oti_dummy"):
+        """The analyzer, ready to run on an observable with the given key."""
         config = AnalyzerConfig.objects.get(python_module=self.analyzer_class.python_module)
         analyzer = self._setup_analyzer(config, classification, value)
         analyzer._api_key_name = key
@@ -96,16 +99,19 @@ class OTILabsDomainIntelligenceTestCase(BaseAnalyzerTest):
         return mock_get.call_args.args[0], mock_get.call_args.kwargs["headers"]
 
     def test_url_is_looked_up_by_hostname(self):
+        """The path and query of a URL are not sent."""
         url, _ = self._request(self._analyzer(Classification.URL, "https://login.example.com/reset?id=1"))
         self.assertEqual(url, "https://oti-labs.com/lookup/login.example.com")
 
     def test_oti_labs_key_goes_only_to_oti_labs(self):
+        """A key that starts with oti_ is sent to oti-labs.com only."""
         url, headers = self._request(self._analyzer(Classification.DOMAIN, "example.com"))
         self.assertEqual(url, "https://oti-labs.com/lookup/example.com")
         self.assertEqual(headers["X-OTI-Key"], "oti_dummy")
         self.assertNotIn("X-RapidAPI-Key", headers)
 
     def test_rapidapi_key_goes_only_to_rapidapi(self):
+        """Any other key is sent to the RapidAPI host only."""
         url, headers = self._request(self._analyzer(Classification.DOMAIN, "example.com", key="dummy"))
         self.assertEqual(url, "https://domain-intelligence-api.p.rapidapi.com/lookup/example.com")
         self.assertEqual(headers["X-RapidAPI-Key"], "dummy")
@@ -113,6 +119,7 @@ class OTILabsDomainIntelligenceTestCase(BaseAnalyzerTest):
         self.assertNotIn("X-OTI-Key", headers)
 
     def test_errors_carry_the_status_and_the_api_message(self):
+        """A refused request fails with the HTTP status and the reason the API gave."""
         cases = [
             (401, {"error": "Unauthorized", "detail": "Unknown OTI Labs key."}, "Unknown OTI Labs key."),
             (402, {"error": "Payment Required", "detail": "No requests left."}, "No requests left."),
@@ -122,7 +129,9 @@ class OTILabsDomainIntelligenceTestCase(BaseAnalyzerTest):
         for status, body, message in cases:
             with self.subTest(status=status):
                 analyzer = self._analyzer(Classification.DOMAIN, "example.com")
-                with patch("requests.get", return_value=MockUpResponse(body, status)):
-                    with self.assertRaises(AnalyzerRunException) as raised:
-                        analyzer.run()
+                with (
+                    patch("requests.get", return_value=MockUpResponse(body, status)),
+                    self.assertRaises(AnalyzerRunException) as raised,
+                ):
+                    analyzer.run()
                 self.assertIn(f"HTTP {status}: {message}", str(raised.exception))

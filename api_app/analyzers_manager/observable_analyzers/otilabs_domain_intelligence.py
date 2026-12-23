@@ -29,11 +29,13 @@ class OTILabsDomainIntelligence(ObservableAnalyzer):
         pass
 
     def _domain(self) -> str:
+        """The domain to look up: a URL is looked up by its hostname."""
         if self.observable_classification == Classification.URL:
             return (urlparse(self.observable_name).hostname or "").rstrip(".")
         return self.observable_name.strip().rstrip(".").lower()
 
     def _host_and_headers(self) -> tuple[str, dict]:
+        """The host that issued the key and the headers it expects, so a key never goes to the other host."""
         key = self._api_key_name.strip()
         if key.startswith("oti_"):
             return self.url, {"X-OTI-Key": key}
@@ -43,6 +45,7 @@ class OTILabsDomainIntelligence(ObservableAnalyzer):
         }
 
     def run(self):
+        """Look up the domain and return the API's answer as it is."""
         domain = self._domain()
         if not domain:
             raise AnalyzerRunException(f"Could not get a domain from {self.observable_name}")

@@ -298,27 +298,32 @@ class DarkEyeTestCase(BaseAnalyzerTest):
         self.assertEqual(report["counts_by_product"], {"Breach House": 1})
 
     def test_every_product_failing_raises(self):
-        with patch("requests.get", side_effect=router(hibr_status=500, bh_status=401)):
-            with self.assertRaisesRegex(AnalyzerRunException, "HaveIBeenRansom returned HTTP 500"):
-                self._analyzer().run()
+        with (
+            patch("requests.get", side_effect=router(hibr_status=500, bh_status=401)),
+            self.assertRaisesRegex(AnalyzerRunException, "HaveIBeenRansom returned HTTP 500"),
+        ):
+            self._analyzer().run()
 
     def test_request_errors_never_leak_details(self):
         error = requests.ConnectionError(f"failed with Authorization: Bearer {HIBR_KEY}")
-        with patch("requests.get", side_effect=error):
-            with self.assertRaises(AnalyzerRunException) as raised:
-                self._analyzer(bh_key="").run()
+        with patch("requests.get", side_effect=error), self.assertRaises(AnalyzerRunException) as raised:
+            self._analyzer(bh_key="").run()
         self.assertNotIn(HIBR_KEY, str(raised.exception))
         self.assertIn("request failed or timed out", str(raised.exception))
 
     def test_invalid_json_and_non_object(self):
         bad_json = MockUpResponse(None, 200)
         bad_json.json = lambda: (_ for _ in ()).throw(ValueError("no json"))
-        with patch("requests.get", return_value=bad_json):
-            with self.assertRaisesRegex(AnalyzerRunException, "invalid JSON"):
-                self._analyzer(bh_key="").run()
-        with patch("requests.get", return_value=MockUpResponse(["not", "an", "object"], 200)):
-            with self.assertRaisesRegex(AnalyzerRunException, "invalid response"):
-                self._analyzer(bh_key="").run()
+        with (
+            patch("requests.get", return_value=bad_json),
+            self.assertRaisesRegex(AnalyzerRunException, "invalid JSON"),
+        ):
+            self._analyzer(bh_key="").run()
+        with (
+            patch("requests.get", return_value=MockUpResponse(["not", "an", "object"], 200)),
+            self.assertRaisesRegex(AnalyzerRunException, "invalid response"),
+        ):
+            self._analyzer(bh_key="").run()
 
     def test_malformed_items_are_skipped(self):
         page = hibr_page(["x", None, {"no": "id"}, hibr_leak(1)])

@@ -85,7 +85,8 @@ class DarkEye(ObservableAnalyzer):
     def update(cls) -> bool:
         pass
 
-    def _get_json(self, product: str, url: str, api_key: str, params: dict = None) -> dict:
+    @staticmethod
+    def _get_json(product: str, url: str, api_key: str, params: dict = None) -> dict:
         try:
             response = requests.get(
                 url,

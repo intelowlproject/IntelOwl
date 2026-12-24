@@ -55,7 +55,7 @@ class Plugin(metaclass=ABCMeta):
 
     @abstractclassproperty
     def python_base_path(cls) -> PosixPath:
-        NotImplementedError()
+        raise NotImplementedError()
 
     @classmethod
     def all_subclasses(cls):

@@ -34,13 +34,13 @@ It provides:
 - A Fully-fledged REST APIs written in Django and Python.
 - An easy way to be integrated in your stack of security tools to automate common jobs usually performed, for instance, by SOC analysts manually. (Thanks to the official libraries [pyintelowl](https://github.com/intelowlproject/pyintelowl) and [go-intelowl](https://github.com/intelowlproject/go-intelowl))
 - A **built-in GUI**: provides features such as dashboard, visualizations of analysis data, easy to use forms for requesting new analysis, etc.
-- A **framework** composed of modular components called **Plugins**:
-  - *analyzers* that can be run to either retrieve data from external sources (like VirusTotal or AbuseIPDB) or to generate intel from internally available tools (like Yara or Oletools)
-  - *connectors* that can be run to export data to external platforms (like MISP or OpenCTI)
-  - *pivots* that are designed to trigger the execution of a chain of analysis and connect them to each other
-  - *visualizers* that are designed to create custom visualizations of analyzers results in the GUI
-  - *ingestors* that allow to automatically ingest stream of observables or files to IntelOwl itself
-  - *playbooks* that are meant to make analysis easily repeatable
+- A modular [plugin framework](https://intelowlproject.github.io/docs/IntelOwl/usage/#plugins-framework):
+  - [Analyzers](https://intelowlproject.github.io/docs/IntelOwl/usage/#analyzers) examine a file or observable using a local tool or an external service.
+  - [Connectors](https://intelowlproject.github.io/docs/IntelOwl/usage/#connectors) send analysis results to other platforms, such as MISP or OpenCTI.
+  - [Pivots](https://intelowlproject.github.io/docs/IntelOwl/usage/#pivots) start a linked follow-up job when a result meets a condition.
+  - [Visualizers](https://intelowlproject.github.io/docs/IntelOwl/usage/#visualizers) turn analyzer results into custom views in the web interface.
+  - [Ingestors](https://intelowlproject.github.io/docs/IntelOwl/usage/#ingestors) import indicators from external feeds and start a job for each one using a playbook.
+  - [Playbooks](https://intelowlproject.github.io/docs/IntelOwl/usage/#playbooks) save a set of plugins and their settings so you can repeat an analysis.
   - *data models* to map the different data extracted from analyzers to a single common schema
   - *artifacts* that are representations of observables or files that can be analyzed multiple times for different evaluations
   - *user events* that allow users to add custom evaluation or additional info to any artifact

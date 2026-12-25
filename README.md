@@ -51,6 +51,27 @@ It provides:
 We try hard to keep our documentation well written, easy to understand and always updated.
 All info about installation, usage, configuration and contribution can be found [here](https://intelowlproject.github.io/docs/)
 
+### Local API quickstart
+
+After completing the [installation prerequisites and configuration](https://intelowlproject.github.io/docs/IntelOwl/installation/), start IntelOwl from the repository root:
+
+```bash
+./start prod up -- -d
+```
+
+Once [IntelOwl](http://localhost/login) is ready, create your first account with `docker exec -it intelowl_uwsgi python3 manage.py createsuperuser` if needed. Sign in and generate a token under **API Access** in the user menu.
+
+In Bash, paste the token at the prompt to list your jobs without submitting an analysis:
+
+```bash
+read -rs -p 'IntelOwl API token: ' token
+printf '\n'
+printf 'Authorization: Token %s\n' "$token" | curl -i -H @- http://localhost/api/jobs
+unset token
+```
+
+Expect HTTP `200` and a JSON response. An empty job list is normal on a new instance. See the [API documentation](https://intelowlproject.github.io/docs/IntelOwl/api_docs/) for more requests.
+
 ### Publications and Media
 
 To know more about the project and its growth over time, you may be interested in reading [the official blog posts and/or videos about the project by clicking on this link](https://intelowlproject.github.io/docs/IntelOwl/introduction/#publications-and-media)

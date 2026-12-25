@@ -47,6 +47,28 @@ It provides:
 - A starting point for analysts' **Investigations**: users can register their findings, correlate the information found, and collaborate...all in a single place
 
 
+### Troubleshoot a local deployment
+
+If IntelOwl is unreachable after [startup](https://intelowlproject.github.io/docs/IntelOwl/installation/#run), check the containers in the default Docker deployment:
+
+1. **Find stopped containers.** If the list is empty, review the [deployment configuration](https://intelowlproject.github.io/docs/IntelOwl/installation/#deployment-preparation).
+
+   ```sh
+   docker ps -a --filter name=intelowl_
+   ```
+
+2. **Check service health.** [Nginx waits for both uWSGI and Daphne](docker/default.yml) to become healthy. If either is unhealthy, inspect its recent checks. Replace `intelowl_uwsgi` with the affected container name in both examples below.
+
+   ```sh
+   docker inspect --format '{{json .State.Health}}' intelowl_uwsgi
+   ```
+
+3. **Read the startup logs.** This also works for exited containers. If uWSGI is running, you can also find [Django application logs](intel_owl/settings/logging.py) under `/var/log/intel_owl/django/` inside its container.
+
+   ```sh
+   docker logs --tail 100 intelowl_uwsgi
+   ```
+
 ### Documentation
 We try hard to keep our documentation well written, easy to understand and always updated.
 All info about installation, usage, configuration and contribution can be found [here](https://intelowlproject.github.io/docs/)

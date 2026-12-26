@@ -38,62 +38,52 @@ def _truncate_string(value: str, budget: int) -> tuple[str | None, bool]:
     return result, True
 
 
+def _add_compacted_item(compacted, key, value, budget: int, depth: int, is_dict: bool):
+    overhead = _json_size(compacted) + (_json_size(key) if is_dict else 0) + 8
+    available = budget - overhead
+    if available <= 0:
+        return compacted, True, True
+
+    compact_item, truncated = _compact_json_value(value, available, depth + 1)
+    candidate = {**compacted, key: compact_item} if is_dict else [*compacted, compact_item]
+    candidate_size = _json_size(candidate)
+    while candidate_size > budget and available > 0:
+        available -= candidate_size - budget
+        compact_item, truncated = _compact_json_value(value, available, depth + 1)
+        candidate = {**compacted, key: compact_item} if is_dict else [*compacted, compact_item]
+        candidate_size = _json_size(candidate)
+
+    if candidate_size > budget:
+        return compacted, True, True
+    return candidate, truncated or compact_item != value, False
+
+
+def _compact_container(value, budget: int, depth: int):
+    is_dict = isinstance(value, dict)
+    compacted = {} if is_dict else []
+    truncated = False
+    entries = value.items() if is_dict else enumerate(value)
+    for key, item in entries:
+        compacted, item_truncated, stop = _add_compacted_item(compacted, key, item, budget, depth, is_dict)
+        if stop:
+            return compacted, True
+        truncated = truncated or item_truncated
+    return compacted, truncated
+
+
 def _compact_json_value(value, budget: int, depth: int = 0):
     if depth >= _MAX_REPORT_DEPTH:
         marker = _TRUNCATED_VALUE
         return (marker if _json_size(marker) <= budget else None), True
-
     if isinstance(value, str):
         if len(value) <= budget and _json_size(value) <= budget:
             return value, False
         return _truncate_string(value, budget)
-
-    if isinstance(value, dict):
-        if budget < _json_size({}):
+    if isinstance(value, (dict, list)):
+        empty = {} if isinstance(value, dict) else []
+        if budget < _json_size(empty):
             return None, True
-        compacted = {}
-        truncated = False
-        for key, item in value.items():
-            available = budget - _json_size(compacted) - _json_size(key) - 8
-            if available <= 0:
-                return compacted, True
-            compact_item, item_truncated = _compact_json_value(item, available, depth + 1)
-            candidate = {**compacted, key: compact_item}
-            candidate_size = _json_size(candidate)
-            while candidate_size > budget and available > 0:
-                available -= candidate_size - budget
-                compact_item, item_truncated = _compact_json_value(item, available, depth + 1)
-                candidate = {**compacted, key: compact_item}
-                candidate_size = _json_size(candidate)
-            if candidate_size > budget:
-                return compacted, True
-            compacted = candidate
-            truncated = truncated or item_truncated or compact_item != item
-        return compacted, truncated
-
-    if isinstance(value, list):
-        if budget < _json_size([]):
-            return None, True
-        compacted = []
-        truncated = False
-        for item in value:
-            available = budget - _json_size(compacted) - 8
-            if available <= 0:
-                return compacted, True
-            compact_item, item_truncated = _compact_json_value(item, available, depth + 1)
-            candidate = [*compacted, compact_item]
-            candidate_size = _json_size(candidate)
-            while candidate_size > budget and available > 0:
-                available -= candidate_size - budget
-                compact_item, item_truncated = _compact_json_value(item, available, depth + 1)
-                candidate = [*compacted, compact_item]
-                candidate_size = _json_size(candidate)
-            if candidate_size > budget:
-                return compacted, True
-            compacted = candidate
-            truncated = truncated or item_truncated or compact_item != item
-        return compacted, truncated
-
+        return _compact_container(value, budget, depth)
     if _json_size(value) <= budget:
         return value, False
     return None, True

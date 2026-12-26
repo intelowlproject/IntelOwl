@@ -136,7 +136,9 @@ class SearchJobsToolTestCase(TestCase):
             ),
             512,
         )
-        small_report = next(report for report in reports if report["report"] == {"ok": "yes"})
+        small_reports = [report for report in reports if report["report"] == {"ok": "yes"}]
+        self.assertEqual(len(small_reports), 1)
+        small_report = small_reports[0]
         self.assertFalse(small_report["truncated"])
 
     @patch("api_app.chatbot_manager.serializers.job._REPORT_CHAR_BUDGET", 128)

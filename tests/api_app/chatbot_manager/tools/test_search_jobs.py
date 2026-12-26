@@ -2,6 +2,7 @@
 # See the file 'LICENSE' for copying permission.
 
 import json
+from unittest.mock import patch
 from uuid import uuid4
 
 from django.test import TestCase
@@ -102,6 +103,65 @@ class SearchJobsToolTestCase(TestCase):
         self.assertEqual(data["job"]["id"], self.job.pk)
         self.assertIn("observable_name", data["job"])
         self.assertIn("status", data["job"])
+
+    @patch("api_app.chatbot_manager.serializers.job._REPORT_CHAR_BUDGET", 512)
+    def test_get_job_details_shares_report_budget_and_marks_truncation(self):
+        configs = list(AnalyzerConfig.objects.all()[:2])
+        AnalyzerReport.objects.create(
+            report={"results": [{"value": "x" * 300} for _ in range(100)]},
+            job=self.job,
+            config=configs[0],
+            status=AnalyzerReport.STATUSES.SUCCESS.value,
+            task_id=str(uuid4()),
+            parameters={},
+        )
+        AnalyzerReport.objects.create(
+            report={"ok": "yes"},
+            job=self.job,
+            config=configs[1],
+            status=AnalyzerReport.STATUSES.SUCCESS.value,
+            task_id=str(uuid4()),
+            parameters={},
+        )
+
+        data = json.loads(self.get_job_details.invoke({"job_id": self.job.pk}))
+        reports = data["job"]["analyzer_reports"]
+
+        self.assertTrue(any(report["truncated"] for report in reports))
+        self.assertTrue(all(isinstance(report["truncated"], bool) for report in reports))
+        self.assertLessEqual(
+            sum(
+                len(encoded := json.dumps(report["report"], indent=2)) + 8 * encoded.count("\n")
+                for report in reports
+            ),
+            512,
+        )
+        small_reports = [report for report in reports if report["report"] == {"ok": "yes"}]
+        self.assertEqual(len(small_reports), 1)
+        small_report = small_reports[0]
+        self.assertFalse(small_report["truncated"])
+
+    @patch("api_app.chatbot_manager.serializers.job._REPORT_CHAR_BUDGET", 128)
+    def test_get_job_details_truncates_deep_report_as_valid_json(self):
+        config = AnalyzerConfig.objects.first()
+        report_data = {"value": "x" * 200}
+        for index in range(12):
+            report_data = {f"level_{index}": report_data}
+        AnalyzerReport.objects.create(
+            report=report_data,
+            job=self.job,
+            config=config,
+            status=AnalyzerReport.STATUSES.SUCCESS.value,
+            task_id=str(uuid4()),
+            parameters={},
+        )
+
+        result = self.get_job_details.invoke({"job_id": self.job.pk})
+        data = json.loads(result)
+        report = data["job"]["analyzer_reports"][0]
+
+        self.assertTrue(report["truncated"])
+        self.assertLessEqual(len(json.dumps(report["report"], indent=2)), 128)
 
     def test_get_job_details_forbidden_other_user(self):
         result = self.get_job_details.invoke({"job_id": self.other_job.pk})

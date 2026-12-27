@@ -60,7 +60,7 @@ class MISP(CTIConnector):
                 obj.add_tag(f"malware-family:{self.malware_family}")
             if self.kill_chain_phase:
                 obj.add_tag(f"kill-chain:{self.kill_chain_phase}")
-            if self.reliability:
+            if self.reliability is not None:
                 obj.add_tag(f"reliability:{self.reliability}")
 
         return obj

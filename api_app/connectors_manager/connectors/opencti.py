@@ -142,7 +142,7 @@ class OpenCTI(CTIConnector):
                 enrichment_labels.append(f"malware-family:{self.malware_family}")
             if self.kill_chain_phase:
                 enrichment_labels.append(f"kill-chain:{self.kill_chain_phase}")
-            if self.reliability:
+            if self.reliability is not None:
                 enrichment_labels.append(f"reliability:{self.reliability}")
 
             for enrichment_value in enrichment_labels:

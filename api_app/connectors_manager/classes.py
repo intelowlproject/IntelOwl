@@ -201,6 +201,6 @@ class CTIConnector(Connector):
             "external_references": self.external_references,
         }
         for key, value in fields.items():
-            if value:
+            if value not in (None, "", []):
                 summary[key] = value
         return summary

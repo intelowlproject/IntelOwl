@@ -20,6 +20,7 @@ _ANONYMIZER_FLAGS = (
     "is_resproxy",
     "is_dcproxy",
     "is_mobproxy",
+    "is_ispproxy",
     "is_pubproxy",
 )
 # What the address is used for, kept in additional_info when the answer has it.
@@ -31,6 +32,7 @@ _PROVIDERS = (
     "resproxy",
     "dcproxy",
     "mobproxy",
+    "ispproxy",
     "pubproxy",
     "hosting",
     "carrier",

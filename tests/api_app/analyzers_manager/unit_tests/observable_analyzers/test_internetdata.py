@@ -60,6 +60,7 @@ VPN = dict(
     is_resproxy=False,
     is_dcproxy=False,
     is_mobproxy=False,
+    is_ispproxy=False,
     is_pubproxy=False,
     is_hosting=True,
     is_cdn=False,
@@ -85,6 +86,17 @@ VPN = dict(
     company={"name": "M247 LTD Vienna Infrastructure", "domain": "m247.ro", "type": "hosting"},
     hostname="",
     abuse={"email": "abuse@m247.ro", "name": "M247 Europe"},
+)
+# A proxy server on address space an internet provider announces, with no other proxy or VPN flag.
+ISP_PROXY = dict(
+    VPN,
+    ip="203.0.113.7",
+    is_vpn=False,
+    is_ispproxy=True,
+    is_hosting=False,
+    vpn={},
+    ispproxy={"provider": "example", "provider_name": "Example Proxies", "last_seen": "2026-12-25"},
+    hosting={},
 )
 BOGON = dict(
     TOR,
@@ -196,6 +208,12 @@ class InternetDataTestCase(BaseAnalyzerTest):
         self.assertEqual(info["vpn_provider"], "Mullvad")
         self.assertEqual(info["hosting_provider"], "M247")
         self.assertNotIn("hostname", info)
+
+    def test_an_isp_proxy_alone_is_an_anonymizer(self):
+        dm = self._mapped(ISP_PROXY)
+        self.assertEqual(dm.tags, ["anonymizer"])
+        self.assertTrue(dm.additional_info["is_ispproxy"])
+        self.assertEqual(dm.additional_info["ispproxy_provider"], "Example Proxies")
 
     def test_empty_fields_map_to_none(self):
         dm = self._mapped(BOGON)

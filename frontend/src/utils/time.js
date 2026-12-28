@@ -1,5 +1,8 @@
 export function processTimeMMSS(value) {
-  return new Date(value * 1000).toISOString().substring(14, 19);
+  const totalSeconds = Math.floor(value);
+  const minutes = Math.floor(totalSeconds / 60);
+  const seconds = totalSeconds % 60;
+  return `${String(minutes).padStart(2, "0")}:${String(seconds).padStart(2, "0")}`;
 }
 
 export function parseScanCheckTime(time) {

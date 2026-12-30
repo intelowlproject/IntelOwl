@@ -129,6 +129,12 @@ jobs:
       - name: Run async tests
         run: |
           docker exec intelowl_uwsgi coverage run manage.py test --keepdb async_tests
+      - name: Combine coverage
+        run: |
+          docker exec intelowl_uwsgi coverage combine
+      - name: Report coverage
+        run: |
+          docker exec intelowl_uwsgi coverage report -m
 
   frontend-tests:
     runs-on: ubuntu-latest

@@ -9,7 +9,7 @@ from api_app.helpers import mask_recursive, mask_sensitive_data
 
 class HelperTests(TestCase):
     def test_accept_defanged_domains(self):
-        observable = "www\.test\.com"
+        observable = r"www\.test\.com"
         result = Classification.calculate_observable(observable)
         self.assertEqual(result, Classification.DOMAIN)
 

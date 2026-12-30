@@ -26,7 +26,6 @@ select = [
 ignore = [
     "E231",  # missing whitespace after ','
     "E501",  # line too long - handled by formatter, remaining are strings/comments
-    "W605",  # invalid escape sequence
     "UP006", # Use `list` instead of `List` for type annotation
     "UP035", # deprecated imports from typing module
     "UP007", # Use `X | Y` for type annotations instead of Optional/Union (defer to follow-up)

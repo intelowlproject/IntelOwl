@@ -242,7 +242,7 @@ class TestUserDomainWildCardEventQuerySet(CustomTestCase):
         self.assertEqual(0, res.count())
         ue = UserDomainWildCardEventSerializer(
             data={
-                "query": ".*\.test.com",
+                "query": r".*\.test.com",
                 "decay_progression": 0,
                 "decay_timedelta_days": 0,
                 "data_model_content": {"evaluation": "malicious", "reliability": 8},

@@ -334,7 +334,7 @@ class TestUserDomainWildCardEventViewSet(CustomViewSetTestCase):
             self.URL,
             data=json.dumps(
                 {
-                    "query": ".*\.com",
+                    "query": r".*\.com",
                     "decay_progression": 0,
                     "decay_timedelta_days": 3,
                     "data_model_content": {"evaluation": "malicious", "reliability": 8},
@@ -347,7 +347,7 @@ class TestUserDomainWildCardEventViewSet(CustomViewSetTestCase):
             self.URL,
             data=json.dumps(
                 {
-                    "query": ".*\.com",
+                    "query": r".*\.com",
                     "decay_progression": 0,
                     "decay_timedelta_days": 3,
                     "data_model_content": {"evaluation": "malicious", "reliability": 8},
@@ -361,7 +361,7 @@ class TestUserDomainWildCardEventViewSet(CustomViewSetTestCase):
             self.URL,
             data=json.dumps(
                 {
-                    "query": ".*\.com",
+                    "query": r".*\.com",
                     "decay_progression": 0,
                     "decay_timedelta_days": 3,
                     "data_model_content": {"evaluation": "malicious", "reliability": 8},
@@ -373,10 +373,10 @@ class TestUserDomainWildCardEventViewSet(CustomViewSetTestCase):
 
     def test_validate(self):
         self.client.force_authenticate(self.user)
-        response = self.client.put(f"{self.URL}/validate", {"query": "*\.test.com"}, format="json")
+        response = self.client.put(f"{self.URL}/validate", {"query": r"*\.test.com"}, format="json")
         self.assertEqual(response.status_code, 400, response.json())
 
-        response = self.client.put(f"{self.URL}/validate", {"query": ".*\.?test.com"}, format="json")
+        response = self.client.put(f"{self.URL}/validate", {"query": r".*\.?test.com"}, format="json")
         self.assertEqual(response.status_code, 200, response.json())
         result = response.json()
         self.assertEqual(len(result), 1)

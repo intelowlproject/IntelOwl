@@ -14,7 +14,7 @@ class TestUserDomainWildCardEvent(CustomTestCase):
         )
         u = UserDomainWildCardEventSerializer(
             data={
-                "query": ".*\.com",
+                "query": r".*\.com",
                 "decay_progression": 0,
                 "decay_timedelta_days": 3,
                 "data_model_content": {"evaluation": "malicious", "reliability": 8},

@@ -38,7 +38,11 @@ class ThreatFox(AbuseCHMixin, Ingestor):
         for elem in content["data"]:
             if elem["ioc_type"] == "ip:port":
                 # we do not manage ip with the port at the moment
-                yield elem["ioc"].split(":")[0]
+                ioc = elem["ioc"]
+                if ioc.startswith("[") and "]:" in ioc:
+                    yield ioc[1:].split("]:", 1)[0]
+                else:
+                    yield ioc.rsplit(":", 1)[0]
             else:
                 yield elem["ioc"]
 

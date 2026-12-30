@@ -12,7 +12,7 @@ suricata-update
 crond
 crontab /etc/cron.d/suricata
 suricata --unix-socket=/tmp/suricata.socket &
-exec gosu "${USER}" /usr/local/bin/gunicorn 'app:app' \
+exec gosu "${USER}:root" /usr/local/bin/gunicorn 'app:app' \
     --bind '0.0.0.0:4004' \
     --log-level "${LOG_LEVEL}" \
     --access-logfile "${LOG_PATH}"/gunicorn_access.log \

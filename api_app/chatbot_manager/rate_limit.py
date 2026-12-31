@@ -47,21 +47,34 @@ class RateLimiter:
         retry_after = math.ceil(self.window_seconds - elapsed)
         return False, retry_after
 
+    def consume(self, key: str) -> tuple[bool, int]:
+        """Atomically count one action and return ``(True, 0)`` if within limit,
+        or ``(False, retry_after_seconds)`` when the window limit is exceeded.
+        """
+        if self.increment(key) <= self.limit:
+            return True, 0
+        elapsed = time.time() % self.window_seconds
+        retry_after = math.ceil(self.window_seconds - elapsed)
+        return False, retry_after
+
     def increment(self, key: str) -> int:
         """Record one action for *key* and return the new count.
 
-        Uses ``incr`` which is atomic under Redis and sets a TTL so dead
-        counters don't accumulate.  Handles the initial ``incr`` on a missing
-        key (Redis returns 1, some backends raise ValueError).
+        Uses ``add()`` to seed a cold bucket atomically so concurrent callers
+        cannot overwrite each other back to 1 with ``set()``, then ``incr()``
+        for subsequent updates.
         """
         cache_key = self._cache_key(key)
-        try:
-            new = self._cache.incr(cache_key)
-        except ValueError:
-            # Key doesn't exist yet — seed it with expiry.
-            self._cache.set(cache_key, 1, timeout=self.window_seconds)
-            return 1
-        return new
+        for _ in range(2):
+            if self._cache.add(cache_key, 1, timeout=self.window_seconds):
+                return 1
+            try:
+                return self._cache.incr(cache_key)
+            except ValueError:
+                # Key expired between add() and incr(); retry once.
+                continue
+        self._cache.set(cache_key, 1, timeout=self.window_seconds)
+        return 1
 
     def _cache_key(self, key: str) -> str:
         """Produce a cache key that changes every ``self.window_seconds``.

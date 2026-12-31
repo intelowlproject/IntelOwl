@@ -70,7 +70,7 @@ class ChatConsumer(JsonWebsocketConsumer):
             return
 
         limiter = _build_rate_limiter()
-        allowed, retry_after = limiter.allow(str(user.id))
+        allowed, retry_after = limiter.consume(str(user.id))
         if not allowed:
             self.send_json(
                 ErrorEvent(None, ChatErrorDetail.RATE_LIMITED.value, retry_after=retry_after).to_client()
@@ -84,8 +84,6 @@ class ChatConsumer(JsonWebsocketConsumer):
         except ChatSession.DoesNotExist:
             self.send_json(ErrorEvent(session_id, ChatErrorDetail.SESSION_NOT_FOUND.value).to_client())
             return
-
-        limiter.increment(str(user.id))
 
         # Ack the (possibly newly created) session id before the asynchronous stream begins.
         self.send_json(AckEvent(session.id).to_client())

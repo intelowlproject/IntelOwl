@@ -163,6 +163,25 @@ class RateLimiterIncrementTests(SimpleTestCase):
         self.assertLessEqual(accepted, _limit)
         self.assertEqual(accepted + rejected, 10)
 
+    @override_settings(CACHES=TEST_CACHES)
+    def test_consume_enforces_limit_atomically_on_cold_bucket(self):
+        """Concurrent callers on a cold window must not reset the counter to 1."""
+        import threading
+
+        limiter = _make_limiter(limit=3)
+        user = _fresh_key()
+        barrier = threading.Barrier(6)
+
+        def attempt():
+            barrier.wait()
+            return limiter.consume(user)[0]
+
+        with ThreadPoolExecutor(max_workers=6) as pool:
+            outcomes = list(pool.map(lambda _: attempt(), range(6)))
+
+        self.assertEqual(sum(outcomes), 3)
+        self.assertEqual(limiter._cache.get(limiter._cache_key(user)), 6)
+
 
 class RateLimiterCacheKeyTests(SimpleTestCase):
     """The cache key changes every window_seconds."""

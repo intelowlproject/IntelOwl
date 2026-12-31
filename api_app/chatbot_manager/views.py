@@ -87,7 +87,7 @@ class ChatSessionViewSet(ModelViewSet):
         user_message = req.validated_data["message"]
 
         limiter = _build_rate_limiter()
-        allowed, retry_after = limiter.allow(str(request.user.id))
+        allowed, retry_after = limiter.consume(str(request.user.id))
         if not allowed:
             return Response(
                 {
@@ -107,8 +107,6 @@ class ChatSessionViewSet(ModelViewSet):
             session = get_object_or_404(ChatSession, pk=session_id, user=request.user)
         else:
             session = ChatSession.objects.create(user=request.user)
-
-        limiter.increment(str(request.user.id))
 
         history = DjangoChatMessageHistory(session=session)
 

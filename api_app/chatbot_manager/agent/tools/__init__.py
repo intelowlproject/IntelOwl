@@ -24,8 +24,9 @@ def build_tools(user) -> list:
     CLEAR/GREEN), matching the REST viewsets / UI. Analyzer configs are global plugin
     definitions, so `list_analyzers` does not scope by owner -- it lists the enabled
     analyzers and exposes per-user readiness through a `runnable` flag instead. The single
-    action tool `analyze_observable` can launch a real analysis; it is confirm-gated (a preview
-    unless `confirm=True`) and creates jobs owned by `user`. Every tool returns a string
+    action tool `analyze_observable` never launches an analysis itself: it validates the request
+    and returns a `plan` plus a one-time `pending_id`, which only the user's Confirm POST
+    (`ChatAnalysisConfirmView`) can consume to start the job. Every tool returns a string
     (LangChain feeds it back to the model as the tool-call observation); see each tool
     for its shape.
 

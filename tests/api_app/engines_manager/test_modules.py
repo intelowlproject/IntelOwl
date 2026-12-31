@@ -1,3 +1,4 @@
+from django.test import SimpleTestCase
 from django.utils.timezone import now
 from kombu import uuid
 
@@ -5,7 +6,7 @@ from api_app.analyzables_manager.models import Analyzable
 from api_app.analyzers_manager.models import AnalyzerConfig, AnalyzerReport
 from api_app.choices import Classification
 from api_app.data_model_manager.models import IPDataModel
-from api_app.engines_manager.engines.evaluation import EvaluationEngineModule
+from api_app.engines_manager.engines.evaluation import EvaluationEngineModule, comparison
 from api_app.engines_manager.engines.malware_family import MalwareFamilyEngineModule
 from api_app.models import Job
 from tests import CustomTestCase
@@ -109,3 +110,21 @@ class EngineModuleTestCase(CustomTestCase):
 
         ip1.delete()
         ip2.delete()
+
+
+class EvaluationComparisonTestCase(SimpleTestCase):
+    """`comparison` must tolerate data models without an evaluation (see #4317)."""
+
+    def test_tie_with_missing_evaluation_ranks_it_lowest(self):
+        missing = IPDataModel(reliability=5)
+        malicious = IPDataModel(evaluation=IPDataModel.EVALUATIONS.MALICIOUS.value, reliability=5)
+        self.assertLess(comparison(missing, malicious), 0)
+        self.assertGreater(comparison(malicious, missing), 0)
+
+    def test_tie_between_two_missing_evaluations_is_zero(self):
+        self.assertEqual(comparison(IPDataModel(reliability=5), IPDataModel(reliability=5)), 0)
+
+    def test_trusted_outranks_malicious_on_a_tie(self):
+        trusted = IPDataModel(evaluation=IPDataModel.EVALUATIONS.TRUSTED.value, reliability=5)
+        malicious = IPDataModel(evaluation=IPDataModel.EVALUATIONS.MALICIOUS.value, reliability=5)
+        self.assertGreater(comparison(trusted, malicious), 0)

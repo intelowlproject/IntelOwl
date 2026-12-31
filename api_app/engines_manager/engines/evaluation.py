@@ -14,7 +14,10 @@ evaluations_order = {
 
 def comparison(item1: BaseDataModel, item2: BaseDataModel):
     if item1.reliability == item2.reliability:
-        return evaluations_order[item1.evaluation] - evaluations_order[item2.evaluation]
+        # A data model may carry no evaluation: BaseDataModel.evaluation is nullable and the
+        # user-event serializers do not require it. Rank it below trusted/malicious instead of
+        # raising KeyError when two user events tie on reliability (see #4317).
+        return evaluations_order.get(item1.evaluation, 0) - evaluations_order.get(item2.evaluation, 0)
     return item1.reliability - item2.reliability
 
 

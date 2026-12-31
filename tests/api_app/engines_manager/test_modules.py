@@ -90,6 +90,42 @@ class EngineModuleTestCase(CustomTestCase):
         ip1.delete()
         ip3.delete()
 
+    def test_malware_family_ignores_null_and_picks_most_frequent(self):
+        config = MalwareFamilyEngineModule(self.job)
+
+        ip_null = IPDataModel.objects.create(
+            evaluation=IPDataModel.EVALUATIONS.MALICIOUS.value,
+            reliability=8,
+            resolutions=["1.2.3.4"],
+            malware_family=None,
+        )
+        ip_rare = IPDataModel.objects.create(
+            evaluation=IPDataModel.EVALUATIONS.MALICIOUS.value,
+            reliability=7,
+            resolutions=["1.2.3.5"],
+            malware_family="zeus",
+        )
+        ip_common_1 = IPDataModel.objects.create(
+            evaluation=IPDataModel.EVALUATIONS.MALICIOUS.value,
+            reliability=6,
+            resolutions=["1.2.3.6"],
+            malware_family="emotet",
+        )
+        ip_common_2 = IPDataModel.objects.create(
+            evaluation=IPDataModel.EVALUATIONS.MALICIOUS.value,
+            reliability=5,
+            resolutions=["1.2.3.7"],
+            malware_family="emotet",
+        )
+
+        result = self.execute(config, ip_null, ip_rare, ip_common_1, ip_common_2)
+        self.assertEqual(result["malware_family"], "emotet")
+
+        ip_null.delete()
+        ip_rare.delete()
+        ip_common_1.delete()
+        ip_common_2.delete()
+
     def test_evaluation(self):
         config = EvaluationEngineModule(self.job)
 

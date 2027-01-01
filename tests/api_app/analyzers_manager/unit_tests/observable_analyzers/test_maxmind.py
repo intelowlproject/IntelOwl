@@ -8,7 +8,10 @@ from unittest.mock import patch
 
 from django.test import override_settings
 
-from api_app.analyzers_manager.observable_analyzers.maxmind import Maxmind
+from api_app.analyzers_manager.observable_analyzers.maxmind import (
+    Maxmind,
+    MaxmindDBManager,
+)
 from tests.api_app.analyzers_manager.unit_tests.observable_analyzers.base_test_class import (
     BaseAnalyzerTest,
 )
@@ -42,5 +45,5 @@ class MaxmindTestCase(BaseAnalyzerTest):
 
             with override_settings(MEDIA_ROOT=media_root):
                 with self.assertRaises(tarfile.OutsideDestinationError):
-                    Maxmind._extract_db_to_media_root(str(tar_path))
+                    MaxmindDBManager._extract_db_to_media_root(str(tar_path))
             self.assertFalse((Path(tmp) / "escaped.txt").exists())

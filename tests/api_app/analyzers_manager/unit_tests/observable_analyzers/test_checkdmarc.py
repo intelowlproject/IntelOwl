@@ -60,3 +60,25 @@ class CheckDMARCTestCase(BaseAnalyzerTest):
             patch("shutil.which", return_value="/usr/bin/checkdmarc"),
             patch("subprocess.Popen", return_value=mock_process),
         ]
+
+    def test_run_does_not_wait_before_communicate(self):
+        mock_process = MagicMock()
+        mock_process.communicate.return_value = (b'{"domain": "example.com"}', b"")
+
+        analyzer = object.__new__(CheckDMARC)
+        analyzer.observable_name = "example.com"
+        with (
+            patch(
+                "api_app.analyzers_manager.observable_analyzers.checkdmarc.which",
+                return_value="/usr/bin/checkdmarc",
+            ),
+            patch(
+                "api_app.analyzers_manager.observable_analyzers.checkdmarc.subprocess.Popen",
+                return_value=mock_process,
+            ),
+        ):
+            result = analyzer.run()
+
+        self.assertEqual(result, {"domain": "example.com"})
+        mock_process.wait.assert_not_called()
+        mock_process.communicate.assert_called_once_with()

@@ -141,8 +141,8 @@ class MaxmindDBManager:
     @classmethod
     def _extract_db_to_media_root(cls, tar_db_path: str):
         logger.info(f"Started extracting {tar_db_path} to {settings.MEDIA_ROOT}.")
-        tf = tarfile.open(tar_db_path)
-        tf.extractall(str(settings.MEDIA_ROOT))
+        with tarfile.open(tar_db_path) as tf:
+            tf.extractall(str(settings.MEDIA_ROOT), filter="data")
         logger.info(f"Finished extracting {tar_db_path} to {settings.MEDIA_ROOT}.")
 
     @classmethod

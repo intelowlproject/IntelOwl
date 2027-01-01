@@ -21,7 +21,6 @@ class CheckDMARC(classes.ObservableAnalyzer):
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
         )
-        process.wait()
         stdout, stderr = process.communicate()
 
         dmarc_info = stdout.decode("utf-8"), stderr

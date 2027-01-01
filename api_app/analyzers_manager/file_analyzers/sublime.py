@@ -76,6 +76,7 @@ class Sublime(FileAnalyzer):
                 command = ["msgconvert", file.name, "--outfile", "-"]
                 file.seek(0)
                 file.write(self.read_file_bytes())
+                file.flush()
                 file.seek(0)
                 proc = subprocess.run(command, check=True, stdout=subprocess.PIPE)
                 return base64.b64encode(proc.stdout.strip()).decode("utf-8")

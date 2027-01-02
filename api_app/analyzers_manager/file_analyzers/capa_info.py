@@ -7,6 +7,7 @@ import os
 import shutil
 import subprocess
 import tempfile
+import uuid
 from pathlib import Path
 from shlex import quote
 
@@ -80,32 +81,35 @@ class CapaInfo(FileAnalyzer, RulesUtiliyMixin):
     def _download_signatures(cls) -> None:
         logger.info(f"Downloading signatures at {SIGNATURE_LOCATION} now")
 
-        if os.path.exists(SIGNATURE_LOCATION):
-            logger.info(f"Removing existing signatures at {SIGNATURE_LOCATION}")
-            shutil.rmtree(SIGNATURE_LOCATION)
-
-        os.makedirs(SIGNATURE_LOCATION)
-        logger.info(f"Created fresh signatures directory at {SIGNATURE_LOCATION}")
+        parent = os.path.dirname(SIGNATURE_LOCATION)
+        os.makedirs(parent, exist_ok=True)
+        # download next to the old folder, so a failure leaves the old one untouched
+        tmp_location = os.path.join(parent, f"sigs_tmp_{uuid.uuid4().hex}")
+        os.mkdir(tmp_location)
 
         signatures_url = "https://api.github.com/repos/mandiant/capa/contents/sigs"
         try:
-            response = requests.get(signatures_url)
-            signatures_list = response.json()
+            response = requests.get(signatures_url, timeout=30)
+            response.raise_for_status()
 
-            for signature in signatures_list:
-                filename = signature["name"]
-                download_url = signature["download_url"]
+            for signature in response.json():
+                signature_file_path = os.path.join(tmp_location, signature["name"])
 
-                signature_file_path = os.path.join(SIGNATURE_LOCATION, filename)
-
-                sig_content = requests.get(download_url, stream=True)
+                sig_content = requests.get(signature["download_url"], stream=True, timeout=30)
+                sig_content.raise_for_status()
                 with open(signature_file_path, mode="wb") as file:
                     for chunk in sig_content.iter_content(chunk_size=10 * 1024):
                         file.write(chunk)
 
+            if os.path.exists(SIGNATURE_LOCATION):
+                shutil.rmtree(SIGNATURE_LOCATION)
+            os.replace(tmp_location, SIGNATURE_LOCATION)
+
         except Exception as e:
             logger.error(f"Failed to download signature: {e}")
             raise AnalyzerRunException("Failed to update signatures")
+        finally:
+            shutil.rmtree(tmp_location, ignore_errors=True)
         logger.info("Successfully updated signatures")
 
     @classmethod
